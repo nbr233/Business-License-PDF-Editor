@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Business License PDF Editor</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0369a1;
+      --primary-hover: #0284c7;
+      --accent-bg: #eef9fb;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .topbar {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #0357a3;
+    }
+
+    .topbar .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .layout {
+      max-width: 1360px;
+      margin: 20px auto;
+      padding: 0 20px 32px;
+      display: grid;
+      grid-template-columns: 430px 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .divider {
+      height: 1px;
+      background: #e2e8f0;
+      margin: 18px 0;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #1e293b;
+    }
+
+    .field label .badge {
+      font-weight: 500;
+      font-size: 11px;
+      color: var(--primary);
+      background: var(--accent-bg);
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-left: 6px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="text"],
+    textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+      color: var(--text);
+      background: #fff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    input[type="text"]:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(3, 105, 161, 0.12);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 92px;
+      line-height: 1.45;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    .btn-mini {
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #334155;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .btn-mini:hover {
+      background: #e2e8f0;
+    }
+
+    .btn-secondary {
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #334155;
+      font-size: 13px;
+    }
+
+    .btn-secondary:hover {
+      background: #e2e8f0;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 13px 16px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .actions-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .actions-row button {
+      flex: 1;
+    }
+
+    .filename-hint {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+      word-break: break-word;
+    }
+
+    .preview-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+
+    .preview-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .page-tabs {
+      display: flex;
+      gap: 6px;
+    }
+
+    .page-tab {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #334155;
+      font-size: 13px;
+    }
+
+    .page-tab.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .status-pill {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+    }
+
+    .preview-frame {
+      background: #e2e8f0;
+      border-radius: 8px;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      min-height: 680px;
+    }
+
+    .preview-frame img {
+      width: 100%;
+      max-width: 794px;
+      height: auto;
+      background: #ffffff;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+      border-radius: 2px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Business License PDF Editor</h1>
+      <div class="subtitle">Template: Aesthetic Finishes.pdf (Exact original design preserved)</div>
+    </div>
+    <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize Numbers &amp; Manager</button>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">Auto-Randomized Fields</h2>
+        <button type="button" class="btn-mini" id="randomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
+      </div>
+
+      <div class="field">
+        <label for="licenseNumber">
+          License Number <span class="badge">Last 5 digits random</span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="licenseNumber" value="{{ initial_license }}" />
+          <button type="button" class="btn-mini" id="randLicenseBtn">Random</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="taxRegistration">
+          Tax Registration Number <span class="badge">Last 5 digits random</span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="taxRegistration" value="{{ initial_tax }}" />
+          <button type="button" class="btn-mini" id="randTaxBtn">Random</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="managerName">
+          Manager Name <span class="badge">Random</span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="managerName" value="{{ initial_manager }}" />
+          <button type="button" class="btn-mini" id="randManagerBtn">Random</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="section-header">
+        <h2 class="section-title">Company Details (Auto-fills PDF)</h2>
+      </div>
+
+      <div class="field">
+        <label for="companyName">Company Name</label>
+        <input type="text" id="companyName" placeholder="e.g. Horizon Tech Solutions" />
+      </div>
+
+      <div class="field">
+        <label for="companyType">Company Type <span class="badge">Also sets Activities</span></label>
+        <input type="text" id="companyType" placeholder="e.g. Professional services" />
+      </div>
+
+      <div class="field">
+        <label for="address">Address (up to 4 lines recommended)</label>
+        <textarea id="address" placeholder="Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz&#10;Fourth (Al Qouz 4)&#10;Al Quoz&#10;Dubai, Emirate of Dubai, United Arab Emirates"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="phoneNumber">Phone Number</label>
+        <input type="text" id="phoneNumber" placeholder="e.g. +97143230096" />
+      </div>
+
+      <div class="actions-row">
+        <button type="button" class="btn-secondary" id="fillSampleBtn">Fill Sample</button>
+        <button type="button" class="btn-secondary" id="clearInputsBtn">Clear Inputs</button>
+      </div>
+
+      <button type="button" class="btn-primary" id="downloadBtn">
+        Download PDF
+      </button>
+      <div class="filename-hint" id="filenameHint">File name: Business License.pdf</div>
+    </section>
+
+    <section class="preview-card">
+      <div class="preview-toolbar">
+        <div class="page-tabs">
+          <button type="button" class="page-tab active" data-page="0">Page 1</button>
+          <button type="button" class="page-tab" data-page="1">Page 2</button>
+          <button type="button" class="page-tab" data-page="2">Page 3</button>
+        </div>
+        <span class="status-pill" id="previewStatus">Live preview ready</span>
+      </div>
+      <div class="preview-frame">
+        <img id="previewImage" alt="Live PDF preview" />
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const els = {
+      licenseNumber: document.getElementById("licenseNumber"),
+      taxRegistration: document.getElementById("taxRegistration"),
+      managerName: document.getElementById("managerName"),
+      companyName: document.getElementById("companyName"),
+      companyType: document.getElementById("companyType"),
+      address: document.getElementById("address"),
+      phoneNumber: document.getElementById("phoneNumber"),
+      previewImage: document.getElementById("previewImage"),
+      previewStatus: document.getElementById("previewStatus"),
+      filenameHint: document.getElementById("filenameHint"),
+      downloadBtn: document.getElementById("downloadBtn"),
+    };
+
+    let currentPage = 0;
+    let previewTimer = null;
+    let currentBlobUrl = null;
+    let activeController = null;
+
+    function getPayload() {
+      return {
+        license_number: els.licenseNumber.value,
+        tax_registration: els.taxRegistration.value,
+        manager_name: els.managerName.value,
+        company_name: els.companyName.value,
+        company_type: els.companyType.value,
+        address: els.address.value,
+        phone_number: els.phoneNumber.value,
+      };
+    }
+
+    function computeSafeFilename(name) {
+      const cleaned = (name || "")
+        .replace(/[<>:"/\\|?*\x00-\x1f]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/[. ]+$/, "");
+      return (cleaned || "Business License") + ".pdf";
+    }
+
+    function updateFilenameHint() {
+      const fname = computeSafeFilename(els.companyName.value);
+      els.filenameHint.textContent = "File name: " + fname;
+    }
+
+    async function refreshPreview() {
+      if (activeController) {
+        activeController.abort();
+      }
+      activeController = new AbortController();
+      els.previewStatus.textContent = "Updating preview...";
+
+      try {
+        const res = await fetch(`/api/preview?page=${currentPage}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(getPayload()),
+          signal: activeController.signal,
+        });
+        if (!res.ok) throw new Error("Preview failed");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+        currentBlobUrl = url;
+        els.previewImage.src = url;
+        els.previewStatus.textContent = `Page ${currentPage + 1} of 3 • Synced`;
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          els.previewStatus.textContent = "Preview error";
+        }
+      }
+    }
+
+    function schedulePreview() {
+      updateFilenameHint();
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(refreshPreview, 220);
+    }
+
+    async function randomizeFields(which) {
+      const res = await fetch("/api/randomize");
+      const data = await res.json();
+      if (which === "all" || which === "license") {
+        els.licenseNumber.value = data.license_number;
+      }
+      if (which === "all" || which === "tax") {
+        els.taxRegistration.value = data.tax_registration;
+      }
+      if (which === "all" || which === "manager") {
+        els.managerName.value = data.manager_name;
+      }
+      refreshPreview();
+    }
+
+    async function downloadPdf() {
+      els.downloadBtn.disabled = true;
+      els.downloadBtn.textContent = "Generating PDF...";
+      try {
+        const res = await fetch("/api/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(getPayload()),
+        });
+        if (!res.ok) throw new Error("Download failed");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = computeSafeFilename(els.companyName.value);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } finally {
+        els.downloadBtn.disabled = false;
+        els.downloadBtn.textContent = "Download PDF";
+      }
+    }
+
+    [
+      els.licenseNumber,
+      els.taxRegistration,
+      els.managerName,
+      els.companyName,
+      els.companyType,
+      els.address,
+      els.phoneNumber,
+    ].forEach((input) => input.addEventListener("input", schedulePreview));
+
+    document.getElementById("randLicenseBtn").addEventListener("click", () => randomizeFields("license"));
+    document.getElementById("randTaxBtn").addEventListener("click", () => randomizeFields("tax"));
+    document.getElementById("randManagerBtn").addEventListener("click", () => randomizeFields("manager"));
+    document.getElementById("randomizeAllBtn").addEventListener("click", () => randomizeFields("all"));
+    document.getElementById("randomizeAllTopBtn").addEventListener("click", () => randomizeFields("all"));
+
+    document.getElementById("fillSampleBtn").addEventListener("click", () => {
+      els.companyName.value = "Aesthetic Finishes";
+      els.companyType.value = "Professional services";
+      els.address.value =
+        "Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz\n" +
+        "Fourth (Al Qouz 4)\n" +
+        "Al Quoz\n" +
+        "Dubai, Emirate of Dubai,United Arab Emirates";
+      els.phoneNumber.value = "+97143230096";
+      updateFilenameHint();
+      refreshPreview();
+    });
+
+    document.getElementById("clearInputsBtn").addEventListener("click", () => {
+      els.companyName.value = "";
+      els.companyType.value = "";
+      els.address.value = "";
+      els.phoneNumber.value = "";
+      updateFilenameHint();
+      refreshPreview();
+    });
+
+    document.querySelectorAll(".page-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".page-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentPage = parseInt(btn.dataset.page, 10);
+        refreshPreview();
+      });
+    });
+
+    els.downloadBtn.addEventListener("click", downloadPdf);
+
+    updateFilenameHint();
+    refreshPreview();
+  </script>
+</body>
+</html>
