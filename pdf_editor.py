@@ -106,10 +106,10 @@ FIELD_SPECS = {
 
 
 def generate_random_license_number() -> str:
-    """Keep prefix '2309' from '2309155.51' and randomize the last 5 digits."""
-    part1 = f"{secrets.randbelow(1000):03d}"
+    """Keep prefix '23' from '2309155.51' and randomize the last 7 digits."""
+    part1 = f"{secrets.randbelow(100000):05d}"
     part2 = f"{secrets.randbelow(100):02d}"
-    return f"2309{part1}.{part2}"
+    return f"23{part1}.{part2}"
 
 
 def generate_random_tax_registration() -> str:
