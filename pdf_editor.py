@@ -12,7 +12,12 @@ import pymupdf
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PDF_PATH = BASE_DIR / "Aesthetic Finishes.pdf"
-ARIAL_FONT_PATH = Path(r"C:\Windows\Fonts\arial.ttf")
+FONT_CANDIDATES = [
+    BASE_DIR / "fonts" / "arial.ttf",
+    Path(r"C:\Windows\Fonts\arial.ttf"),
+    Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
+]
 
 MANAGER_NAMES = [
     "Laila Shibli",
@@ -154,9 +159,10 @@ def _wrap_address_lines(
 
 
 def _load_arial_font() -> tuple[str, pymupdf.Font]:
-    """Return font file path (or fallback built-in name) and PyMuPDF Font object."""
-    if ARIAL_FONT_PATH.exists():
-        return str(ARIAL_FONT_PATH), pymupdf.Font(fontfile=str(ARIAL_FONT_PATH))
+    """Return font file path (or metric-compatible built-in 'helv') and PyMuPDF Font."""
+    for candidate in FONT_CANDIDATES:
+        if candidate.exists():
+            return str(candidate), pymupdf.Font(fontfile=str(candidate))
     return "helv", pymupdf.Font("helv")
 
 

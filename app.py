@@ -1,8 +1,9 @@
-"""Localhost web application for editing the Aesthetic Finishes.pdf license template."""
+"""Web application for editing the Aesthetic Finishes.pdf license template."""
 
 from __future__ import annotations
 
 import io
+import os
 import webbrowser
 from threading import Timer
 
@@ -31,6 +32,11 @@ def _extract_payload() -> dict[str, str]:
         "manager_name": (data.get("manager_name") or "").strip(),
         "phone_number": (data.get("phone_number") or "").strip(),
     }
+
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok"}), 200
 
 
 @app.get("/")
@@ -81,8 +87,10 @@ def api_download():
 
 
 if __name__ == "__main__":
-    host = "127.0.0.1"
-    port = 5000
+    is_cloud = "PORT" in os.environ
+    host = "0.0.0.0" if is_cloud else "127.0.0.1"
+    port = int(os.environ.get("PORT", "5000"))
     print(f"Starting Business License PDF Editor at http://{host}:{port}")
-    Timer(1.0, lambda: webbrowser.open(f"http://{host}:{port}")).start()
+    if not is_cloud:
+        Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
     app.run(host=host, port=port, debug=False)
