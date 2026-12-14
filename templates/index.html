@@ -55,6 +55,35 @@
       margin-top: 2px;
     }
 
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .active-users-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .active-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    }
+
     .layout {
       max-width: 1360px;
       margin: 20px auto;
@@ -302,7 +331,13 @@
       <h1>Business License PDF Editor</h1>
       <div class="subtitle">Template: Aesthetic Finishes.pdf (Exact original design preserved)</div>
     </div>
-    <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize Numbers &amp; Manager</button>
+    <div class="topbar-actions">
+      <div class="active-users-pill" id="activeUsersPill" title="Active users currently on this editor">
+        <span class="active-dot"></span>
+        <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's' }}</span>
+      </div>
+      <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize Numbers &amp; Manager</button>
+    </div>
   </header>
 
   <main class="layout">
@@ -562,6 +597,55 @@
     });
 
     els.downloadBtn.addEventListener("click", downloadPdf);
+
+    const activeUsersText = document.getElementById("activeUsersText");
+    function getClientId() {
+      let id = sessionStorage.getItem("license_editor_client_id");
+      if (!id) {
+        id = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : "u_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem("license_editor_client_id", id);
+      }
+      return id;
+    }
+
+    function renderActiveUsers(count) {
+      const n = Math.max(1, Number(count) || 1);
+      activeUsersText.textContent = n + (n === 1 ? " Active User" : " Active Users");
+    }
+
+    async function sendHeartbeat() {
+      try {
+        const res = await fetch("/api/heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ client_id: getClientId() }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        renderActiveUsers(data.active_users);
+      } catch (_) {}
+    }
+
+    window.addEventListener("pagehide", () => {
+      if (navigator.sendBeacon) {
+        const blob = new Blob(
+          [JSON.stringify({ client_id: getClientId() })],
+          { type: "application/json" }
+        );
+        navigator.sendBeacon("/api/leave", blob);
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        sendHeartbeat();
+      }
+    });
+
+    sendHeartbeat();
+    setInterval(sendHeartbeat, 15000);
 
     updateFilenameHint();
     refreshPreview();
