@@ -1,18 +1,53 @@
-"""Web application for editing the Aesthetic Finishes.pdf license template."""
+"""Web application for editing the Aesthetic Finishes.pdf license template with Auth & Admin Panel."""
 
 from __future__ import annotations
 
 import io
 import os
-import sqlite3
-import tempfile
+import secrets
 import time
 import webbrowser
-from pathlib import Path
-from threading import Lock, Timer
+from functools import wraps
+from threading import Timer
+from typing import Any, Callable
 
-from flask import Flask, jsonify, render_template, request, send_file
+try:
+    from dotenv import load_dotenv
 
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
+from flask import (
+    Flask,
+    Response,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+
+from db import (
+    ACTIVE_TTL_SECONDS,
+    authenticate_account,
+    clear_account_session,
+    create_account,
+    delete_account,
+    get_account_by_id,
+    init_db,
+    is_postgres_configured,
+    list_accounts,
+    regenerate_account_key,
+    start_user_session,
+    toggle_account_active,
+    touch_account_last_seen,
+    update_active_users,
+)
 from pdf_editor import (
     build_license_pdf_bytes,
     generate_random_license_number,
@@ -23,43 +58,72 @@ from pdf_editor import (
 )
 
 app = Flask(__name__)
+app.secret_key = (
+    os.environ.get("SECRET_KEY")
+    or "local-dev-secret-change-in-production-7f9a2b4c8e1d"
+)
 
-ACTIVE_TTL_SECONDS = 45
-_PRESENCE_DB_PATH = Path(tempfile.gettempdir()) / "license_editor_presence.db"
-_PRESENCE_LOCK = Lock()
-
-
-def _init_presence_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(_PRESENCE_DB_PATH, timeout=5.0)
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS active_users (client_id TEXT PRIMARY KEY, last_seen REAL NOT NULL)"
-    )
-    return conn
+# Initialize database schema & bootstrap admin on startup
+init_db()
 
 
-def _update_active_users(client_id: str | None = None, *, remove: bool = False) -> int:
-    """Prune stale sessions, update/remove client_id, and return active user count."""
-    now = time.time()
-    cutoff = now - ACTIVE_TTL_SECONDS
-    cid = (client_id or "").strip()[:128]
-    with _PRESENCE_LOCK:
-        conn = _init_presence_db()
-        try:
-            conn.execute("DELETE FROM active_users WHERE last_seen < ?", (cutoff,))
-            if cid:
-                if remove:
-                    conn.execute("DELETE FROM active_users WHERE client_id = ?", (cid,))
-                else:
-                    conn.execute(
-                        "INSERT INTO active_users (client_id, last_seen) VALUES (?, ?) "
-                        "ON CONFLICT(client_id) DO UPDATE SET last_seen = excluded.last_seen",
-                        (cid, now),
+def _is_api_request() -> bool:
+    return request.path.startswith("/api/") or request.is_json
+
+
+def _validate_current_session() -> tuple[dict[str, Any] | None, str | None]:
+    """Verify the Flask session against DB and enforce single-device login for users."""
+    account_id = session.get("account_id")
+    if not account_id:
+        return None, None
+
+    account = get_account_by_id(int(account_id))
+    if not account or not account["is_active"]:
+        session.clear()
+        return None, "account_disabled"
+
+    # Single-device / single-browser enforcement for regular users
+    if account["role"] == "user":
+        token = session.get("session_token")
+        if not token or token != account.get("active_session_token"):
+            session.clear()
+            return None, "other_device"
+
+    return account, None
+
+
+def login_required(*, admin_only: bool = False) -> Callable:
+    def decorator(fn: Callable) -> Callable:
+        @wraps(fn)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            account, reason = _validate_current_session()
+            if not account:
+                if _is_api_request():
+                    login_url = url_for("login", reason=reason) if reason else url_for("login")
+                    return (
+                        jsonify(
+                            {
+                                "error": reason or "unauthorized",
+                                "redirect": login_url,
+                            }
+                        ),
+                        401,
                     )
-            conn.commit()
-            row = conn.execute("SELECT COUNT(*) FROM active_users").fetchone()
-            return int(row[0]) if row else 0
-        finally:
-            conn.close()
+                if reason:
+                    return redirect(url_for("login", reason=reason))
+                return redirect(url_for("login"))
+
+            if admin_only and account["role"] != "admin":
+                if _is_api_request():
+                    return jsonify({"error": "forbidden"}), 403
+                return redirect(url_for("index"))
+
+            g.current_user = account
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def _extract_payload() -> dict[str, str]:
@@ -76,15 +140,61 @@ def _extract_payload() -> dict[str, str]:
 
 
 @app.get("/health")
-def health():
-    return jsonify({"status": "ok"}), 200
+def health() -> tuple[Response, int]:
+    return jsonify({"status": "ok", "postgres": is_postgres_configured()}), 200
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    # If already logged in validly, route straight to destination
+    existing, _ = _validate_current_session()
+    if existing and request.method == "GET":
+        return redirect(url_for("admin_dashboard" if existing["role"] == "admin" else "index"))
+
+    error = None
+    reason = request.args.get("reason")
+    if reason == "other_device":
+        error = "You were logged out because this account signed in on another device or browser."
+    elif reason == "account_disabled":
+        error = "Your account has been deactivated by an administrator."
+
+    userid_value = ""
+    if request.method == "POST":
+        userid_value = (request.form.get("userid") or "").strip()
+        activation_key = (request.form.get("activation_key") or "").strip()
+        account, auth_error = authenticate_account(userid_value, activation_key)
+        if auth_error or not account:
+            error = auth_error or "Invalid credentials."
+        else:
+            session.clear()
+            session["account_id"] = account["id"]
+            if account["role"] == "user":
+                session["session_token"] = start_user_session(account["id"])
+                return redirect(url_for("index"))
+            touch_account_last_seen(account["id"])
+            return redirect(url_for("admin_dashboard"))
+
+    return render_template("login.html", error=error, userid=userid_value)
+
+
+@app.route("/logout", methods=["GET", "POST"])
+def logout():
+    account_id = session.get("account_id")
+    token = session.get("session_token")
+    if account_id:
+        clear_account_session(int(account_id), expected_token=token)
+    session.clear()
+    return redirect(url_for("login"))
 
 
 @app.get("/")
+@login_required()
 def index():
-    active_count = max(1, _update_active_users())
+    user = g.current_user
+    active_count = max(1, update_active_users())
     return render_template(
         "index.html",
+        current_user=user,
         initial_license=generate_random_license_number(),
         initial_tax=generate_random_tax_registration(),
         initial_manager=generate_random_manager_name(),
@@ -92,11 +202,131 @@ def index():
     )
 
 
+@app.get("/admin")
+@login_required(admin_only=True)
+def admin_dashboard():
+    user = g.current_user
+    accounts = list_accounts()
+    now = time.time()
+    for acc in accounts:
+        last_seen = acc.get("last_seen")
+        acc["is_online"] = bool(
+            acc.get("active_session_token")
+            and last_seen
+            and (now - float(last_seen)) <= ACTIVE_TTL_SECONDS
+        )
+    active_count = max(1, update_active_users())
+    created_account = session.pop("last_created_account", None)
+    return render_template(
+        "admin.html",
+        current_user=user,
+        accounts=accounts,
+        created_account=created_account,
+        initial_active_users=active_count,
+        using_postgres=is_postgres_configured(),
+    )
+
+
+@app.post("/admin/accounts")
+@login_required(admin_only=True)
+def admin_create_account():
+    role = (request.form.get("role") or "").strip().lower()
+    name = (request.form.get("name") or "").strip()
+    email = (request.form.get("email") or "").strip()
+    userid = (request.form.get("userid") or "").strip()
+    try:
+        created = create_account(name=name, email=email, userid=userid, role=role)
+        session["last_created_account"] = {
+            "name": created["name"],
+            "email": created["email"],
+            "userid": created["userid"],
+            "role": created["role"],
+            "activation_key": created["activation_key"],
+        }
+        flash(
+            f"{created['role'].title()} '{created['userid']}' created with 18-digit key.",
+            "success",
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.post("/admin/accounts/<int:account_id>/regenerate")
+@login_required(admin_only=True)
+def admin_regenerate_key(account_id: int):
+    acc = get_account_by_id(account_id)
+    if not acc:
+        flash("Account not found.", "error")
+        return redirect(url_for("admin_dashboard"))
+    new_key = regenerate_account_key(account_id)
+    session["last_created_account"] = {
+        "name": acc["name"],
+        "email": acc["email"],
+        "userid": acc["userid"],
+        "role": acc["role"],
+        "activation_key": new_key,
+    }
+    flash(f"Generated a new 18-digit key for '{acc['userid']}'.", "success")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.post("/admin/accounts/<int:account_id>/toggle")
+@login_required(admin_only=True)
+def admin_toggle_account(account_id: int):
+    if account_id == g.current_user["id"]:
+        flash("You cannot deactivate your own admin account.", "error")
+        return redirect(url_for("admin_dashboard"))
+    try:
+        new_state = toggle_account_active(account_id)
+        flash(
+            f"Account {'activated' if new_state else 'deactivated'}.",
+            "success",
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.post("/admin/accounts/<int:account_id>/kick")
+@login_required(admin_only=True)
+def admin_kick_account(account_id: int):
+    clear_account_session(account_id)
+    flash("Active session cleared.", "success")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.post("/admin/accounts/<int:account_id>/delete")
+@login_required(admin_only=True)
+def admin_delete_account(account_id: int):
+    if account_id == g.current_user["id"]:
+        flash("You cannot delete your own currently logged-in account.", "error")
+        return redirect(url_for("admin_dashboard"))
+    delete_account(account_id)
+    flash("Account deleted.", "success")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.get("/api/randomize")
+@login_required()
+def api_randomize():
+    return jsonify(
+        {
+            "license_number": generate_random_license_number(),
+            "tax_registration": generate_random_tax_registration(),
+            "manager_name": generate_random_manager_name(),
+        }
+    )
+
+
 @app.post("/api/heartbeat")
+@login_required()
 def api_heartbeat():
     data = request.get_json(silent=True) or {}
     client_id = data.get("client_id") or request.values.get("client_id")
-    count = _update_active_users(client_id)
+    user = g.current_user
+    touch_account_last_seen(user["id"])
+    count = update_active_users(client_id, userid=user["userid"])
     return jsonify({"active_users": count})
 
 
@@ -108,22 +338,12 @@ def api_leave():
         client_id = data.get("client_id")
     if not client_id:
         client_id = request.values.get("client_id")
-    count = _update_active_users(client_id, remove=True)
+    count = update_active_users(client_id, remove=True)
     return jsonify({"active_users": count})
 
 
-@app.get("/api/randomize")
-def api_randomize():
-    return jsonify(
-        {
-            "license_number": generate_random_license_number(),
-            "tax_registration": generate_random_tax_registration(),
-            "manager_name": generate_random_manager_name(),
-        }
-    )
-
-
 @app.post("/api/preview")
+@login_required()
 def api_preview():
     payload = _extract_payload()
     page_index = int(request.args.get("page", 0))
@@ -137,6 +357,7 @@ def api_preview():
 
 
 @app.post("/api/download")
+@login_required()
 def api_download():
     payload = _extract_payload()
     pdf_bytes = build_license_pdf_bytes(**payload)

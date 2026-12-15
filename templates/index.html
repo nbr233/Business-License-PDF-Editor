@@ -336,7 +336,11 @@
         <span class="active-dot"></span>
         <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's' }}</span>
       </div>
+      {% if current_user and current_user.role == 'admin' %}
+        <a href="{{ url_for('admin_dashboard') }}" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;">Admin Dashboard</a>
+      {% endif %}
       <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize Numbers &amp; Manager</button>
+      <a href="{{ url_for('logout') }}" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;">Logout ({{ current_user.userid if current_user else '' }})</a>
     </div>
   </header>
 
@@ -475,6 +479,15 @@
       els.filenameHint.textContent = "File name: " + fname;
     }
 
+    async function handleUnauthorized(res) {
+      if (res.status === 401) {
+        const data = await res.json().catch(() => ({}));
+        window.location.href = data.redirect || "/login";
+        return true;
+      }
+      return false;
+    }
+
     async function refreshPreview() {
       if (activeController) {
         activeController.abort();
@@ -489,6 +502,7 @@
           body: JSON.stringify(getPayload()),
           signal: activeController.signal,
         });
+        if (await handleUnauthorized(res)) return;
         if (!res.ok) throw new Error("Preview failed");
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -511,6 +525,7 @@
 
     async function randomizeFields(which) {
       const res = await fetch("/api/randomize");
+      if (await handleUnauthorized(res)) return;
       const data = await res.json();
       if (which === "all" || which === "license") {
         els.licenseNumber.value = data.license_number;
@@ -533,6 +548,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(getPayload()),
         });
+        if (await handleUnauthorized(res)) return;
         if (!res.ok) throw new Error("Download failed");
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -622,6 +638,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ client_id: getClientId() }),
         });
+        if (await handleUnauthorized(res)) return;
         if (!res.ok) return;
         const data = await res.json();
         renderActiveUsers(data.active_users);
