@@ -1116,11 +1116,14 @@
         }
       });
 
+      const lastSpan = sorted[sorted.length - 1];
+      const isSingleLine = lines.length === 1;
       const spanMaxWidth = x1 - first.origin[0];
-      const pageAvailWidth = Math.max(120, pageMeta.width - first.origin[0] - 32);
-      const maxWidth = sorted.length > 1 && lines.length > 1
-        ? Math.max(spanMaxWidth, first.max_width || 200)
-        : Math.max(spanMaxWidth, Math.min(pageAvailWidth, first.max_width || pageAvailWidth));
+      const pageAvailWidth = Math.max(120, pageMeta.width - first.origin[0] - 28);
+      const lastRight = lastSpan.origin[0] + (lastSpan.max_width || pageAvailWidth) - first.origin[0];
+      const maxWidth = isSingleLine
+        ? Math.max(spanMaxWidth, Math.min(pageAvailWidth, lastRight))
+        : Math.max(spanMaxWidth, first.max_width || 200);
 
       return {
         spans: sorted,
@@ -1131,6 +1134,7 @@
         origin: first.origin,
         fontsize: first.fontsize,
         color: first.color,
+        singleLine: isSingleLine,
         maxWidth: Number(maxWidth.toFixed(2)),
         lineHeight,
         forceInline: sorted.length > 1,
@@ -1278,6 +1282,7 @@
         activeField.targets.push({
           page: currentPage,
           inline_reflow: true,
+          single_line: Boolean(ctx.singleLine),
           runs,
           redact_rects: ctx.redactRects,
           redact: ctx.bbox,

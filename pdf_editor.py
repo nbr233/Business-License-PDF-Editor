@@ -815,7 +815,7 @@ def _draw_inline_reflow_target(
     uploaded_fonts: list[dict],
     font_cache: dict[str, tuple[str, pymupdf.Font]],
 ) -> None:
-    """Render an inline-reflow paragraph where surrounding static text shifts smoothly."""
+    """Render an inline-reflow target where surrounding static text shifts smoothly."""
     runs = target.get("runs") or []
     if not runs:
         return
@@ -823,11 +823,11 @@ def _draw_inline_reflow_target(
     origin = target.get("origin") or [50.0, 100.0]
     ox, oy = float(origin[0]), float(origin[1])
     base_fs = float(target.get("fontsize", 10.0))
-    max_width = max(40.0, float(target.get("max_width") or (page.rect.width - ox - 36.0)))
+    max_width = max(40.0, float(target.get("max_width") or (page.rect.width - ox - 28.0)))
     line_height = float(target.get("line_height") or round(base_fs * 1.32, 2))
 
-    # Build word/space tokens carrying per-run font styling
-    tokens: list[dict] = []
+    # Resolve font & normalized text for each run
+    resolved_runs: list[dict] = []
     for run in runs:
         rtype = run.get("type") or "static"
         if rtype == "field":
@@ -836,7 +836,6 @@ def _draw_inline_reflow_target(
                 continue
             r_style = style_override
         else:
-            # Collapse PDF line-break whitespace so surrounding static text reflows naturally
             rtext = re.sub(r"[ \t\r\n]+", " ", str(run.get("text") or ""))
             if not rtext:
                 continue
@@ -853,21 +852,86 @@ def _draw_inline_reflow_target(
         )
         fs = float(run.get("fontsize") or base_fs)
         col = tuple(float(c) for c in (run.get("color") or [0.0, 0.0, 0.0]))
-        for part in re.findall(r"\S+|\s+", rtext):
+        resolved_runs.append(
+            {
+                "text": rtext,
+                "fontname": fname,
+                "mfont": mfont,
+                "fontsize": fs,
+                "color": col,
+            }
+        )
+
+    # Strict single-line mode: suffix shifts left/right on that exact line; line below never moves
+    if target.get("single_line"):
+        # Measure full single-line width first
+        total_w = 0.0
+        has_drawn = False
+        pending_space = False
+        for rr in resolved_runs:
+            raw = rr["text"]
+            if raw == " ":
+                pending_space = True
+                continue
+            has_lead = raw[0] == " "
+            has_trail = raw[-1] == " "
+            body = raw.strip(" ")
+            if (has_lead or pending_space) and has_drawn:
+                total_w += rr["mfont"].text_length(" ", fontsize=rr["fontsize"])
+            if body:
+                total_w += rr["mfont"].text_length(body, fontsize=rr["fontsize"])
+                has_drawn = True
+            pending_space = has_trail
+
+        scale = 1.0
+        if total_w > max_width and total_w > 0:
+            scale = max(0.62, max_width / total_w)
+
+        cur_x = ox
+        has_drawn = False
+        pending_space = False
+        for rr in resolved_runs:
+            raw = rr["text"]
+            if raw == " ":
+                pending_space = True
+                continue
+            fs = round(rr["fontsize"] * scale, 2)
+            has_lead = raw[0] == " "
+            has_trail = raw[-1] == " "
+            body = raw.strip(" ")
+            if (has_lead or pending_space) and has_drawn:
+                cur_x += rr["mfont"].text_length(" ", fontsize=fs)
+            if body:
+                page.insert_text(
+                    (cur_x, oy),
+                    body,
+                    fontname=rr["fontname"],
+                    fontsize=fs,
+                    color=rr["color"],
+                )
+                cur_x += rr["mfont"].text_length(body, fontsize=fs)
+                has_drawn = True
+            pending_space = has_trail
+        return
+
+    # Multi-line paragraph mode: word-wrap smoothly across redacted lines
+    tokens: list[dict] = []
+    for rr in resolved_runs:
+        for part in re.findall(r"\S+|\s+", rr["text"]):
             tokens.append(
                 {
                     "text": part,
                     "is_space": part.isspace(),
-                    "fontname": fname,
-                    "mfont": mfont,
-                    "fontsize": fs,
-                    "color": col,
+                    "fontname": rr["fontname"],
+                    "mfont": rr["mfont"],
+                    "fontsize": rr["fontsize"],
+                    "color": rr["color"],
                 }
             )
 
     cur_x = ox
     cur_y = oy
-    prev_was_space = True  # Suppress leading whitespace at start of line
+    prev_was_space = True
 
     for tok in tokens:
         if tok["is_space"]:
@@ -1016,3 +1080,117 @@ def build_custom_template_pdf_bytes(
         return doc.tobytes(garbage=3, deflate=True)
     finally:
         doc.close()
+
+# ======================================================================
+# LINE-ONLY PATCH (appended): single-line inline fields never wrap.
+# The text after the field follows directly, only inside that one line.
+# Multi-line paragraphs still use the original function above.
+# ======================================================================
+_orig_draw_inline_reflow_target = _draw_inline_reflow_target
+
+
+def _draw_inline_reflow_target(
+    *,
+    doc: pymupdf.Document,
+    page: pymupdf.Page,
+    field: dict,
+    target: dict,
+    val: str,
+    style_override: str,
+    uploaded_fonts: list[dict],
+    font_cache: dict[str, tuple[str, pymupdf.Font]],
+) -> None:
+    runs = target.get("runs") or []
+    if not runs:
+        return
+
+    base_fs = float(target.get("fontsize", 10.0))
+
+    # Decide single-line or not: explicit flag, else infer from mapped box height
+    line_only = target.get("line_only")
+    if line_only is None:
+        line_only = target.get("single_line")
+    if line_only is None:
+        bb = target.get("bbox") or [0, 0, 0, 0]
+        line_only = (float(bb[3]) - float(bb[1])) <= base_fs * 1.9
+
+    if not line_only:
+        # Multi-line paragraph: use the original wrapping logic unchanged
+        return _orig_draw_inline_reflow_target(
+            doc=doc,
+            page=page,
+            field=field,
+            target=target,
+            val=val,
+            style_override=style_override,
+            uploaded_fonts=uploaded_fonts,
+            font_cache=font_cache,
+        )
+
+    origin = target.get("origin") or [50.0, 100.0]
+    ox, oy = float(origin[0]), float(origin[1])
+    max_width = max(40.0, float(target.get("max_width") or (page.rect.width - ox - 36.0)))
+
+    # Build pieces (text + font + size + color) in order
+    seq: list[dict] = []
+    for run in runs:
+        if (run.get("type") or "static") == "field":
+            rtext = val
+            r_style = style_override
+        else:
+            rtext = re.sub(r"[ \t\r\n]+", " ", str(run.get("text") or ""))
+            r_style = "auto"
+        if not rtext:
+            continue
+
+        fname, mfont = _resolve_target_font(
+            doc=doc,
+            page=page,
+            style_key=r_style,
+            target=run,
+            sample_text=rtext,
+            uploaded_fonts=uploaded_fonts,
+            font_cache=font_cache,
+        )
+        seq.append(
+            {
+                "text": rtext,
+                "fontname": fname,
+                "mfont": mfont,
+                "fontsize": float(run.get("fontsize") or base_fs),
+                "color": tuple(float(c) for c in (run.get("color") or [0.0, 0.0, 0.0])),
+            }
+        )
+
+    if not seq:
+        return
+
+    # Tidy edges and the joins between pieces (no double spaces)
+    seq[0]["text"] = seq[0]["text"].lstrip()
+    seq[-1]["text"] = seq[-1]["text"].rstrip()
+    for i in range(1, len(seq)):
+        if seq[i - 1]["text"].endswith(" "):
+            seq[i]["text"] = seq[i]["text"].lstrip()
+    seq = [s for s in seq if s["text"]]
+    if not seq:
+        return
+
+    total_w = sum(s["mfont"].text_length(s["text"], fontsize=s["fontsize"]) for s in seq)
+
+    # Overflow: shrink the whole line a little (down to 75%), never wrap.
+    # To disable shrinking, change this to: scale = 1.0
+    scale = 1.0
+    if total_w > max_width:
+        scale = max(0.75, max_width / total_w)
+
+    x = ox
+    for s in seq:
+        fs = s["fontsize"] * scale
+        page.insert_text(
+            (x, oy),
+            s["text"],
+            fontname=s["fontname"],
+            fontsize=fs,
+            color=s["color"],
+        )
+        x += s["mfont"].text_length(s["text"], fontsize=fs)
