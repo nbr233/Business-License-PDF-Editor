@@ -6,7 +6,9 @@ fallback only when DATABASE_URL is not set during local development.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -157,6 +159,32 @@ def init_db() -> None:
                 )
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS custom_templates (
+                    id SERIAL PRIMARY KEY,
+                    slug TEXT NOT NULL UNIQUE,
+                    country_name TEXT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    pdf_bytes BYTEA NOT NULL,
+                    fields_json TEXT NOT NULL DEFAULT '[]',
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at DOUBLE PRECISION NOT NULL,
+                    updated_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_more_values (
+                    account_id INTEGER NOT NULL,
+                    template_slug TEXT NOT NULL,
+                    values_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at DOUBLE PRECISION NOT NULL,
+                    PRIMARY KEY (account_id, template_slug)
+                )
+                """
+            )
         else:
             cur.execute(
                 """
@@ -185,6 +213,32 @@ def init_db() -> None:
                     client_id TEXT PRIMARY KEY,
                     userid TEXT,
                     last_seen REAL NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS custom_templates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT NOT NULL UNIQUE,
+                    country_name TEXT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    pdf_bytes BLOB NOT NULL,
+                    fields_json TEXT NOT NULL DEFAULT '[]',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_more_values (
+                    account_id INTEGER NOT NULL,
+                    template_slug TEXT NOT NULL,
+                    values_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (account_id, template_slug)
                 )
                 """
             )
@@ -451,3 +505,222 @@ def update_active_users(
         cur.execute("SELECT COUNT(*) AS cnt FROM active_users")
         row = cur.fetchone()
         return int(row["cnt"] if isinstance(row, dict) else row[0])
+
+
+def slugify_country(country_name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (country_name or "").strip().lower()).strip("-")
+    return slug or "custom"
+
+
+def _template_row_to_dict(row: Any, include_pdf: bool = True) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    d = dict(row)
+    d["is_active"] = bool(d.get("is_active", True))
+    if include_pdf and "pdf_bytes" in d and d["pdf_bytes"] is not None:
+        d["pdf_bytes"] = bytes(d["pdf_bytes"])
+    try:
+        d["fields"] = json.loads(d.get("fields_json") or "[]")
+    except Exception:
+        d["fields"] = []
+    return d
+
+
+def create_custom_template(
+    *,
+    country_name: str,
+    original_filename: str,
+    pdf_bytes: bytes,
+    fields_config: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    clean_country = (country_name or "").strip()
+    if not clean_country:
+        raise ValueError("Country name is required.")
+    base_slug = slugify_country(clean_country)
+    if base_slug == "dubai":
+        raise ValueError("'Dubai' is already used by the built-in template. Choose another country name.")
+
+    slug = base_slug
+    suffix = 2
+    while get_custom_template_by_slug(slug, include_pdf=False) is not None:
+        slug = f"{base_slug}-{suffix}"
+        suffix += 1
+
+    now = time.time()
+    fields_json = json.dumps(fields_config or [])
+    with _db_cursor() as (cur, pg):
+        if pg:
+            cur.execute(
+                """
+                INSERT INTO custom_templates
+                    (slug, country_name, original_filename, pdf_bytes, fields_json, is_active, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, TRUE, %s, %s)
+                RETURNING *
+                """,
+                (
+                    slug,
+                    clean_country,
+                    original_filename or "template.pdf",
+                    psycopg2.Binary(pdf_bytes),
+                    fields_json,
+                    now,
+                    now,
+                ),
+            )
+            return _template_row_to_dict(cur.fetchone(), include_pdf=True)  # type: ignore[return-value]
+        cur.execute(
+            """
+            INSERT INTO custom_templates
+                (slug, country_name, original_filename, pdf_bytes, fields_json, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                slug,
+                clean_country,
+                original_filename or "template.pdf",
+                sqlite3.Binary(pdf_bytes),
+                fields_json,
+                now,
+                now,
+            ),
+        )
+        new_id = cur.lastrowid
+        cur.execute("SELECT * FROM custom_templates WHERE id = ?", (new_id,))
+        return _template_row_to_dict(cur.fetchone(), include_pdf=True)  # type: ignore[return-value]
+
+
+def list_custom_templates(*, include_pdf: bool = False) -> list[dict[str, Any]]:
+    cols = (
+        "*"
+        if include_pdf
+        else "id, slug, country_name, original_filename, fields_json, is_active, created_at, updated_at"
+    )
+    with _db_cursor() as (cur, _pg):
+        cur.execute(f"SELECT {cols} FROM custom_templates ORDER BY created_at DESC")
+        return [
+            _template_row_to_dict(r, include_pdf=include_pdf)
+            for r in cur.fetchall()
+            if r is not None
+        ]  # type: ignore[misc]
+
+
+def get_custom_template_by_id(
+    template_id: int, *, include_pdf: bool = True
+) -> dict[str, Any] | None:
+    cols = (
+        "*"
+        if include_pdf
+        else "id, slug, country_name, original_filename, fields_json, is_active, created_at, updated_at"
+    )
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(f"SELECT {cols} FROM custom_templates WHERE id = ?", pg),
+            (template_id,),
+        )
+        return _template_row_to_dict(cur.fetchone(), include_pdf=include_pdf)
+
+
+def get_custom_template_by_slug(
+    slug: str, *, include_pdf: bool = True
+) -> dict[str, Any] | None:
+    clean_slug = (slug or "").strip().lower()
+    if not clean_slug:
+        return None
+    cols = (
+        "*"
+        if include_pdf
+        else "id, slug, country_name, original_filename, fields_json, is_active, created_at, updated_at"
+    )
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(f"SELECT {cols} FROM custom_templates WHERE slug = ?", pg),
+            (clean_slug,),
+        )
+        return _template_row_to_dict(cur.fetchone(), include_pdf=include_pdf)
+
+
+def update_custom_template(
+    template_id: int, *, country_name: str, fields_config: list[dict[str, Any]]
+) -> dict[str, Any]:
+    clean_country = (country_name or "").strip()
+    if not clean_country:
+        raise ValueError("Country name is required.")
+    if slugify_country(clean_country) == "dubai":
+        raise ValueError("'Dubai' is reserved for the built-in template.")
+    now = time.time()
+    fields_json = json.dumps(fields_config)
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                "UPDATE custom_templates SET country_name = ?, fields_json = ?, updated_at = ? WHERE id = ?",
+                pg,
+            ),
+            (clean_country, fields_json, now, template_id),
+        )
+    updated = get_custom_template_by_id(template_id, include_pdf=False)
+    if not updated:
+        raise ValueError("Template not found.")
+    return updated
+
+
+def delete_custom_template(template_id: int) -> None:
+    tmpl = get_custom_template_by_id(template_id, include_pdf=False)
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("DELETE FROM custom_templates WHERE id = ?", pg),
+            (template_id,),
+        )
+        if tmpl:
+            cur.execute(
+                _normalize_sql("DELETE FROM user_more_values WHERE template_slug = ?", pg),
+                (tmpl["slug"],),
+            )
+
+
+def get_user_more_values(account_id: int, template_slug: str) -> dict[str, str]:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                "SELECT values_json FROM user_more_values WHERE account_id = ? AND template_slug = ?",
+                pg,
+            ),
+            (account_id, template_slug),
+        )
+        row = cur.fetchone()
+        if not row:
+            return {}
+        raw = row["values_json"] if isinstance(row, dict) else row[0]
+        try:
+            data = json.loads(raw or "{}")
+            return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+
+def save_user_more_values(
+    account_id: int, template_slug: str, values: dict[str, str]
+) -> None:
+    now = time.time()
+    clean = {str(k): str(v) for k, v in (values or {}).items()}
+    payload = json.dumps(clean)
+    with _db_cursor() as (cur, pg):
+        if pg:
+            cur.execute(
+                """
+                INSERT INTO user_more_values (account_id, template_slug, values_json, updated_at)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (account_id, template_slug) DO UPDATE
+                SET values_json = excluded.values_json, updated_at = excluded.updated_at
+                """,
+                (account_id, template_slug, payload, now),
+            )
+        else:
+            cur.execute(
+                """
+                INSERT INTO user_more_values (account_id, template_slug, values_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (account_id, template_slug) DO UPDATE
+                SET values_json = excluded.values_json, updated_at = excluded.updated_at
+                """,
+                (account_id, template_slug, payload, now),
+            )

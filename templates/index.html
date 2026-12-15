@@ -37,6 +37,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
+      flex-wrap: wrap;
       position: sticky;
       top: 0;
       z-index: 10;
@@ -60,6 +61,41 @@
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
+    }
+
+    .navbar-country {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 10px;
+    }
+
+    .navbar-country label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+      margin: 0;
+    }
+
+    .navbar-country select {
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .navbar-country select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(3, 105, 161, 0.12);
     }
 
     .active-users-pill {
@@ -314,6 +350,36 @@
       min-height: 680px;
     }
 
+    .more-toggle-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
+    .more-toggle-btn:hover {
+      background: #e2e8f0;
+    }
+
+    .more-drawer {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 14px;
+      display: none;
+    }
+
+    .more-drawer.open {
+      display: block;
+    }
+
     .preview-frame img {
       width: 100%;
       max-width: 794px;
@@ -325,11 +391,36 @@
     }
   </style>
 </head>
-<body style="visibility: hidden;">
+<body
+  style="visibility: hidden;"
+  data-is-custom="{{ 'true' if custom_template else 'false' }}"
+  data-selected-country="{{ selected_country }}"
+  data-country-label="{{ custom_template.country_name if custom_template else 'Business' }}"
+  data-total-pages="{{ page_count }}"
+  data-userid="{{ current_user.userid if current_user else '' }}"
+>
   <header class="topbar">
     <div>
       <h1>Business License PDF Editor</h1>
-      <div class="subtitle">Template: Aesthetic Finishes.pdf (Exact original design preserved)</div>
+      <div class="subtitle">
+        Template:
+        <span id="activeTemplateSubtitle">
+          {% if custom_template %}
+            {{ custom_template.country_name }} — {{ custom_template.original_filename }}
+          {% else %}
+            {{ countries[selected_country].label }} — Aesthetic Finishes.pdf
+          {% endif %}
+        </span>
+        (Exact original design preserved)
+      </div>
+    </div>
+    <div class="navbar-country">
+      <label for="countrySelect">Country</label>
+      <select id="countrySelect" aria-label="Country template">
+        {% for code, meta in countries.items() %}
+          <option value="{{ code }}" {{ 'selected' if code == selected_country else '' }}>{{ meta.label }}</option>
+        {% endfor %}
+      </select>
     </div>
     <div class="topbar-actions">
       <div class="active-users-pill" id="activeUsersPill" title="Active users currently on this editor">
@@ -339,78 +430,158 @@
       {% if current_user and current_user.role == 'admin' %}
         <a href="{{ url_for('admin_dashboard') }}" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;">Admin Dashboard</a>
       {% endif %}
-      <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize Numbers &amp; Manager</button>
+      {% if not custom_template or (custom_template.fields | selectattr('section', 'equalto', 'random') | list) %}
+        <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize</button>
+      {% endif %}
       <a href="{{ url_for('logout') }}" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;">Logout ({{ current_user.userid if current_user else '' }})</a>
     </div>
   </header>
 
   <main class="layout">
     <section class="card">
-      <div class="section-header">
-        <h2 class="section-title">Auto-Randomized Fields</h2>
-        <button type="button" class="btn-mini" id="randomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
-      </div>
-
-      <div class="field">
-        <label for="licenseNumber">
-          License Number <span class="badge">Last 7 digits random</span>
-        </label>
-        <div class="input-row">
-          <input type="text" id="licenseNumber" value="{{ initial_license }}" />
-          <button type="button" class="btn-mini" id="randLicenseBtn">Random</button>
+      {% if not custom_template %}
+        <div class="section-header">
+          <h2 class="section-title">Auto-Randomized Fields</h2>
+          <button type="button" class="btn-mini" id="randomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
         </div>
-      </div>
 
-      <div class="field">
-        <label for="taxRegistration">
-          Tax Registration Number <span class="badge">Last 5 digits random</span>
-        </label>
-        <div class="input-row">
-          <input type="text" id="taxRegistration" value="{{ initial_tax }}" />
-          <button type="button" class="btn-mini" id="randTaxBtn">Random</button>
+        <div class="field">
+          <label for="licenseNumber">
+            License Number <span class="badge">Last 7 digits random</span>
+          </label>
+          <div class="input-row">
+            <input type="text" id="licenseNumber" value="{{ initial_license }}" />
+            <button type="button" class="btn-mini" id="randLicenseBtn">Random</button>
+          </div>
         </div>
-      </div>
 
-      <div class="field">
-        <label for="managerName">
-          Manager Name <span class="badge">Random</span>
-        </label>
-        <div class="input-row">
-          <input type="text" id="managerName" value="{{ initial_manager }}" />
-          <button type="button" class="btn-mini" id="randManagerBtn">Random</button>
+        <div class="field">
+          <label for="taxRegistration">
+            Tax Registration Number <span class="badge">Last 5 digits random</span>
+          </label>
+          <div class="input-row">
+            <input type="text" id="taxRegistration" value="{{ initial_tax }}" />
+            <button type="button" class="btn-mini" id="randTaxBtn">Random</button>
+          </div>
         </div>
-      </div>
 
-      <div class="divider"></div>
+        <div class="field">
+          <label for="managerName">
+            Manager Name <span class="badge">Random</span>
+          </label>
+          <div class="input-row">
+            <input type="text" id="managerName" value="{{ initial_manager }}" />
+            <button type="button" class="btn-mini" id="randManagerBtn">Random</button>
+          </div>
+        </div>
 
-      <div class="section-header">
-        <h2 class="section-title">Company Details (Auto-fills PDF)</h2>
-      </div>
+        <div class="divider"></div>
 
-      <div class="field">
-        <label for="companyName">Company Name</label>
-        <input type="text" id="companyName" placeholder="e.g. Horizon Tech Solutions" />
-      </div>
+        <div class="section-header">
+          <h2 class="section-title">Company Details (Auto-fills PDF)</h2>
+        </div>
 
-      <div class="field">
-        <label for="companyType">Company Type <span class="badge">Also sets Activities</span></label>
-        <input type="text" id="companyType" placeholder="e.g. Professional services" />
-      </div>
+        <div class="field">
+          <label for="companyName">Company Name</label>
+          <input type="text" id="companyName" placeholder="e.g. Horizon Tech Solutions" />
+        </div>
 
-      <div class="field">
-        <label for="address">Address (up to 4 lines recommended)</label>
-        <textarea id="address" placeholder="Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz&#10;Fourth (Al Qouz 4)&#10;Al Quoz&#10;Dubai, Emirate of Dubai, United Arab Emirates"></textarea>
-      </div>
+        <div class="field">
+          <label for="companyType">Company Type <span class="badge">Also sets Activities</span></label>
+          <input type="text" id="companyType" placeholder="e.g. Professional services" />
+        </div>
 
-      <div class="field">
-        <label for="phoneNumber">Phone Number</label>
-        <input type="text" id="phoneNumber" placeholder="e.g. +97143230096" />
-      </div>
+        <div class="field">
+          <label for="address">Address (up to 4 lines recommended)</label>
+          <textarea id="address" placeholder="Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz&#10;Fourth (Al Qouz 4)&#10;Al Quoz&#10;Dubai, Emirate of Dubai, United Arab Emirates"></textarea>
+        </div>
 
-      <div class="actions-row">
-        <button type="button" class="btn-secondary" id="fillSampleBtn">Fill Sample</button>
-        <button type="button" class="btn-secondary" id="clearInputsBtn">Clear Inputs</button>
-      </div>
+        <div class="field">
+          <label for="phoneNumber">Phone Number</label>
+          <input type="text" id="phoneNumber" placeholder="e.g. +97143230096" />
+        </div>
+
+        <div class="actions-row">
+          <button type="button" class="btn-secondary" id="fillSampleBtn">Fill Sample</button>
+          <button type="button" class="btn-secondary" id="clearInputsBtn">Clear Inputs</button>
+        </div>
+      {% else %}
+        {% set random_fields = custom_template.fields | selectattr('section', 'equalto', 'random') | list %}
+        {% set main_fields = custom_template.fields | selectattr('section', 'equalto', 'main') | list %}
+        {% set more_fields = custom_template.fields | selectattr('section', 'equalto', 'more') | list %}
+
+        {% if not custom_template.fields %}
+          <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+            No fields configured for this template yet.
+            {% if current_user and current_user.role == 'admin' %}
+              <a href="{{ url_for('admin_template_builder', template_id=custom_template.id) }}">Configure Fields</a>
+            {% endif %}
+          </p>
+        {% endif %}
+
+        {% if random_fields %}
+          <div class="section-header">
+            <h2 class="section-title">Auto-Randomized Fields</h2>
+            <button type="button" class="btn-mini" id="customRandomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
+          </div>
+          {% for f in random_fields %}
+            <div class="field">
+              <label for="cf_{{ f.id }}">
+                {{ f.label }}
+                <span class="badge">
+                  {{ 'Random' if f.random_type == 'manager_name' else 'Last ' ~ (f.random_digits or 5) ~ ' digits random' }}
+                </span>
+              </label>
+              <div class="input-row">
+                <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="random" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" value="{{ custom_random_values.get(f.id, '') }}" />
+                <button type="button" class="btn-mini custom-rand-btn" data-field-id="{{ f.id }}">Random</button>
+              </div>
+            </div>
+          {% endfor %}
+          <div class="divider"></div>
+        {% endif %}
+
+        {% if main_fields %}
+          <div class="section-header">
+            <h2 class="section-title">{{ custom_template.country_name }} Details (Auto-fills PDF)</h2>
+          </div>
+          {% for f in main_fields %}
+            <div class="field">
+              <label for="cf_{{ f.id }}">{{ f.label }}</label>
+              {% if f.input_type == 'multiline' %}
+                <textarea id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="main" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" placeholder="Enter {{ f.label }}"></textarea>
+              {% else %}
+                <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="main" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" placeholder="Enter {{ f.label }}" />
+              {% endif %}
+            </div>
+          {% endfor %}
+          <div class="actions-row">
+            <button type="button" class="btn-secondary" id="clearCustomMainBtn">Clear Inputs</button>
+          </div>
+        {% endif %}
+
+        {% if more_fields %}
+          <button type="button" class="more-toggle-btn" id="toggleMoreBtn">
+            <span>More ({{ more_fields | length }})</span>
+            <span id="moreChevron">&#9662;</span>
+          </button>
+          <div class="more-drawer" id="moreDrawer">
+            <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">
+              Values entered here stay saved automatically until you change them.
+            </div>
+            {% for f in more_fields %}
+              <div class="field">
+                <label for="cf_{{ f.id }}">{{ f.label }} <span class="badge">Saved</span></label>
+                {% if f.input_type == 'multiline' %}
+                  <textarea id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="more" data-is-more="1" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" placeholder="Enter {{ f.label }}">{{ more_values.get(f.id, '') }}</textarea>
+                {% else %}
+                  <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="more" data-is-more="1" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" value="{{ more_values.get(f.id, '') }}" placeholder="Enter {{ f.label }}" />
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endif %}
 
       <button type="button" class="btn-primary" id="downloadBtn">
         Download PDF
@@ -421,9 +592,9 @@
     <section class="preview-card">
       <div class="preview-toolbar">
         <div class="page-tabs">
-          <button type="button" class="page-tab active" data-page="0">Page 1</button>
-          <button type="button" class="page-tab" data-page="1">Page 2</button>
-          <button type="button" class="page-tab" data-page="2">Page 3</button>
+          {% for p in range(page_count) %}
+            <button type="button" class="page-tab {{ 'active' if p == 0 else '' }}" data-page="{{ p }}">Page {{ p + 1 }}</button>
+          {% endfor %}
         </div>
         <span class="status-pill" id="previewStatus">Live preview ready</span>
       </div>
@@ -434,7 +605,15 @@
   </main>
 
   <script>
+    const bodyDataset = document.body.dataset;
+    const IS_CUSTOM_TEMPLATE = bodyDataset.isCustom === "true";
+    const SELECTED_COUNTRY = bodyDataset.selectedCountry || "dubai";
+    const CUSTOM_COUNTRY_LABEL = bodyDataset.countryLabel || "Business";
+    const TOTAL_PAGES = parseInt(bodyDataset.totalPages || "3", 10) || 3;
+    const CURRENT_USERID = bodyDataset.userid || "";
+
     const els = {
+      countrySelect: document.getElementById("countrySelect"),
       licenseNumber: document.getElementById("licenseNumber"),
       taxRegistration: document.getElementById("taxRegistration"),
       managerName: document.getElementById("managerName"),
@@ -450,11 +629,35 @@
 
     let currentPage = 0;
     let previewTimer = null;
+    let moreSaveTimer = null;
     let currentBlobUrl = null;
     let activeController = null;
 
+    function getCustomValues() {
+      const vals = {};
+      document.querySelectorAll(".custom-field-input").forEach((inp) => {
+        vals[inp.dataset.fieldId] = inp.value;
+      });
+      return vals;
+    }
+
+    function getCustomMoreValues() {
+      const vals = {};
+      document.querySelectorAll('.custom-field-input[data-is-more="1"]').forEach((inp) => {
+        vals[inp.dataset.fieldId] = inp.value;
+      });
+      return vals;
+    }
+
     function getPayload() {
+      if (IS_CUSTOM_TEMPLATE) {
+        return {
+          country: SELECTED_COUNTRY,
+          values: getCustomValues(),
+        };
+      }
       return {
+        country: els.countrySelect.value,
         license_number: els.licenseNumber.value,
         tax_registration: els.taxRegistration.value,
         manager_name: els.managerName.value,
@@ -465,18 +668,35 @@
       };
     }
 
-    function computeSafeFilename(name) {
+    function computeSafeFilename(name, fallback) {
       const cleaned = (name || "")
         .replace(/[<>:"/\\|?*\x00-\x1f]+/g, " ")
         .replace(/\s+/g, " ")
         .trim()
         .replace(/[. ]+$/, "");
-      return (cleaned || "Business License") + ".pdf";
+      return (cleaned || fallback || "Business License") + ".pdf";
+    }
+
+    function getActiveFilename() {
+      if (!IS_CUSTOM_TEMPLATE) {
+        return computeSafeFilename(els.companyName.value, "Business License");
+      }
+      let fnInput = document.querySelector('.custom-field-input[data-is-filename="1"]');
+      if (!fnInput) {
+        fnInput = Array.from(document.querySelectorAll(".custom-field-input")).find(
+          (inp) => (inp.dataset.label || "").toLowerCase().includes("company")
+        );
+      }
+      if (!fnInput) {
+        fnInput = document.querySelector('.custom-field-input[data-section="main"]') ||
+          document.querySelector(".custom-field-input");
+      }
+      const raw = fnInput ? fnInput.value : "";
+      return computeSafeFilename(raw, CUSTOM_COUNTRY_LABEL + " License");
     }
 
     function updateFilenameHint() {
-      const fname = computeSafeFilename(els.companyName.value);
-      els.filenameHint.textContent = "File name: " + fname;
+      els.filenameHint.textContent = "File name: " + getActiveFilename();
     }
 
     async function handleUnauthorized(res) {
@@ -512,7 +732,7 @@
         if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
         currentBlobUrl = url;
         els.previewImage.src = url;
-        els.previewStatus.textContent = `Page ${currentPage + 1} of 3 • Synced`;
+        els.previewStatus.textContent = `Page ${currentPage + 1} of ${TOTAL_PAGES} • Synced`;
       } catch (err) {
         if (err.name !== "AbortError") {
           els.previewStatus.textContent = "Preview error";
@@ -557,59 +777,162 @@
           body: JSON.stringify(getPayload()),
         });
         if (await handleUnauthorized(res)) return;
-        if (!res.ok) throw new Error("Download failed");
+        if (!res.ok) {
+          els.previewStatus.textContent = "Download failed";
+          return;
+        }
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = computeSafeFilename(els.companyName.value);
+        a.download = getActiveFilename();
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (_) {
+        els.previewStatus.textContent = "Download failed";
       } finally {
         els.downloadBtn.disabled = false;
         els.downloadBtn.textContent = "Download PDF";
       }
     }
 
-    [
-      els.licenseNumber,
-      els.taxRegistration,
-      els.managerName,
-      els.companyName,
-      els.companyType,
-      els.address,
-      els.phoneNumber,
-    ].forEach((input) => input.addEventListener("input", schedulePreview));
+    if (!IS_CUSTOM_TEMPLATE) {
+      [
+        els.licenseNumber,
+        els.taxRegistration,
+        els.managerName,
+        els.companyName,
+        els.companyType,
+        els.address,
+        els.phoneNumber,
+      ].forEach((input) => input.addEventListener("input", schedulePreview));
 
-    document.getElementById("randLicenseBtn").addEventListener("click", () => randomizeFields("license"));
-    document.getElementById("randTaxBtn").addEventListener("click", () => randomizeFields("tax"));
-    document.getElementById("randManagerBtn").addEventListener("click", () => randomizeFields("manager"));
-    document.getElementById("randomizeAllBtn").addEventListener("click", () => randomizeFields("all"));
-    document.getElementById("randomizeAllTopBtn").addEventListener("click", () => randomizeFields("all"));
+      document.getElementById("randLicenseBtn").addEventListener("click", () => randomizeFields("license"));
+      document.getElementById("randTaxBtn").addEventListener("click", () => randomizeFields("tax"));
+      document.getElementById("randManagerBtn").addEventListener("click", () => randomizeFields("manager"));
+      document.getElementById("randomizeAllBtn").addEventListener("click", () => randomizeFields("all"));
+      document.getElementById("randomizeAllTopBtn").addEventListener("click", () => randomizeFields("all"));
 
-    document.getElementById("fillSampleBtn").addEventListener("click", () => {
-      els.companyName.value = "Aesthetic Finishes";
-      els.companyType.value = "Professional services";
-      els.address.value =
-        "Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz\n" +
-        "Fourth (Al Qouz 4)\n" +
-        "Al Quoz\n" +
-        "Dubai, Emirate of Dubai,United Arab Emirates";
-      els.phoneNumber.value = "+97143230096";
-      updateFilenameHint();
-      refreshPreview();
-    });
+      document.getElementById("fillSampleBtn").addEventListener("click", () => {
+        els.companyName.value = "Aesthetic Finishes";
+        els.companyType.value = "Professional services";
+        els.address.value =
+          "Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz\n" +
+          "Fourth (Al Qouz 4)\n" +
+          "Al Quoz\n" +
+          "Dubai, Emirate of Dubai,United Arab Emirates";
+        els.phoneNumber.value = "+97143230096";
+        updateFilenameHint();
+        refreshPreview();
+      });
 
-    document.getElementById("clearInputsBtn").addEventListener("click", () => {
-      els.companyName.value = "";
-      els.companyType.value = "";
-      els.address.value = "";
-      els.phoneNumber.value = "";
-      updateFilenameHint();
-      refreshPreview();
-    });
+      document.getElementById("clearInputsBtn").addEventListener("click", () => {
+        els.companyName.value = "";
+        els.companyType.value = "";
+        els.address.value = "";
+        els.phoneNumber.value = "";
+        updateFilenameHint();
+        refreshPreview();
+      });
+    } else {
+      const moreBtn = document.getElementById("toggleMoreBtn");
+      const moreDrawer = document.getElementById("moreDrawer");
+      const moreChevron = document.getElementById("moreChevron");
+      if (moreBtn && moreDrawer) {
+        moreBtn.addEventListener("click", () => {
+          const isOpen = moreDrawer.classList.toggle("open");
+          moreChevron.innerHTML = isOpen ? "&#9652;" : "&#9662;";
+        });
+      }
+
+      const storageKey = `more_vals_${SELECTED_COUNTRY}_${CURRENT_USERID}`;
+      function saveMoreValues() {
+        const vals = getCustomMoreValues();
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(vals));
+        } catch (_) {}
+        clearTimeout(moreSaveTimer);
+        moreSaveTimer = setTimeout(async () => {
+          try {
+            const res = await fetch("/api/more-values", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Tab-Id": getClientId(),
+              },
+              body: JSON.stringify({ country: SELECTED_COUNTRY, values: vals }),
+            });
+            await handleUnauthorized(res);
+          } catch (_) {}
+        }, 250);
+      }
+
+      // Hydrate More fields from localStorage if server had none yet
+      try {
+        const cached = JSON.parse(localStorage.getItem(storageKey) || "{}");
+        let hydrated = false;
+        document.querySelectorAll('.custom-field-input[data-is-more="1"]').forEach((inp) => {
+          if (!inp.value && cached[inp.dataset.fieldId]) {
+            inp.value = cached[inp.dataset.fieldId];
+            hydrated = true;
+          }
+        });
+        if (hydrated) saveMoreValues();
+      } catch (_) {}
+
+      async function randomizeCustomFields(onlyFieldId) {
+        try {
+          const res = await fetch(`/api/randomize?country=${encodeURIComponent(SELECTED_COUNTRY)}`, {
+            headers: { "X-Tab-Id": getClientId() },
+          });
+          if (await handleUnauthorized(res)) return;
+          if (!res.ok) return;
+          const data = await res.json();
+          const vals = data.values || {};
+          Object.keys(vals).forEach((fid) => {
+            if (onlyFieldId && fid !== onlyFieldId) return;
+            const inp = document.getElementById("cf_" + fid);
+            if (inp) inp.value = vals[fid];
+          });
+          updateFilenameHint();
+          refreshPreview();
+        } catch (_) {}
+      }
+
+      const customRandAllBtn = document.getElementById("customRandomizeAllBtn");
+      if (customRandAllBtn) {
+        customRandAllBtn.addEventListener("click", () => randomizeCustomFields(null));
+      }
+      const topRandBtn = document.getElementById("randomizeAllTopBtn");
+      if (topRandBtn) {
+        topRandBtn.addEventListener("click", () => randomizeCustomFields(null));
+      }
+      document.querySelectorAll(".custom-rand-btn").forEach((btn) => {
+        btn.addEventListener("click", () => randomizeCustomFields(btn.dataset.fieldId));
+      });
+
+      const clearCustomBtn = document.getElementById("clearCustomMainBtn");
+      if (clearCustomBtn) {
+        clearCustomBtn.addEventListener("click", () => {
+          document.querySelectorAll('.custom-field-input[data-section="main"]').forEach((inp) => {
+            inp.value = "";
+          });
+          updateFilenameHint();
+          refreshPreview();
+        });
+      }
+
+      document.querySelectorAll(".custom-field-input").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          if (inp.dataset.isMore === "1") {
+            saveMoreValues();
+          }
+          schedulePreview();
+        });
+      });
+    }
 
     document.querySelectorAll(".page-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -618,6 +941,11 @@
         currentPage = parseInt(btn.dataset.page, 10);
         refreshPreview();
       });
+    });
+
+    els.countrySelect.addEventListener("change", () => {
+      const target = els.countrySelect.value;
+      window.location.href = "/?country=" + encodeURIComponent(target);
     });
 
     els.downloadBtn.addEventListener("click", downloadPdf);

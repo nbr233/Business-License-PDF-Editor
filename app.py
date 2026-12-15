@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import secrets
 import time
@@ -38,38 +39,63 @@ from db import (
     authenticate_account,
     clear_account_session,
     create_account,
+    create_custom_template,
     delete_account,
+    delete_custom_template,
     get_account_by_id,
+    get_custom_template_by_id,
+    get_custom_template_by_slug,
+    get_user_more_values,
     init_db,
     is_postgres_configured,
     list_accounts,
+    list_custom_templates,
     ping_db,
     regenerate_account_key,
+    save_user_more_values,
     start_user_session,
     toggle_account_active,
     touch_account_last_seen,
     update_active_users,
+    update_custom_template,
 )
 from pdf_editor import (
+    COUNTRY_TEMPLATES,
+    FONT_STYLES,
+    build_custom_template_pdf_bytes,
     build_license_pdf_bytes,
+    extract_pdf_template_structure,
+    generate_custom_field_random_value,
     generate_random_license_number,
     generate_random_manager_name,
     generate_random_tax_registration,
+    get_pdf_page_count,
     render_pdf_page_png,
     sanitize_filename,
 )
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-app.secret_key = (
-    os.environ.get("SECRET_KEY")
-    or "local-dev-secret-change-in-production-7f9a2b4c8e1d"
-)
+_secret_key = (os.environ.get("SECRET_KEY") or "").strip()
+if not _secret_key:
+    if os.environ.get("RENDER", "").lower() == "true":
+        logging.warning("SECRET_KEY is not set on Render; set SECRET_KEY in Environment Variables.")
+    _secret_key = "local-dev-secret-change-in-production-7f9a2b4c8e1d"
+app.secret_key = _secret_key
 app.config.update(
+    MAX_CONTENT_LENGTH=15 * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("RENDER", "").lower() == "true",
 )
+
+
+@app.errorhandler(413)
+def file_too_large(_err):
+    if _is_api_request():
+        return jsonify({"error": "File is too large (max 15 MB)."}), 413
+    flash("Uploaded PDF exceeds the 15 MB limit.", "error")
+    return redirect(url_for("admin_dashboard"))
 
 
 def _init_db_with_retry(attempts: int = 3, delay: float = 1.5) -> None:
@@ -159,9 +185,40 @@ def login_required(*, admin_only: bool = False) -> Callable:
     return decorator
 
 
-def _extract_payload() -> dict[str, str]:
+def _get_all_countries() -> dict[str, dict[str, Any]]:
+    countries: dict[str, dict[str, Any]] = {
+        code: {"label": meta["label"], "builtin": True}
+        for code, meta in COUNTRY_TEMPLATES.items()
+    }
+    for tmpl in list_custom_templates(include_pdf=False):
+        if tmpl.get("is_active", True):
+            countries[tmpl["slug"]] = {
+                "label": tmpl["country_name"],
+                "builtin": False,
+                "id": tmpl["id"],
+            }
+    return countries
+
+
+def _extract_payload() -> dict[str, Any]:
     data = request.get_json(silent=True) if request.is_json else request.values
+    raw_country = (data.get("country") or "dubai").strip().lower()
+    raw_values = data.get("values")
+    values = (
+        {str(k): str(v) for k, v in raw_values.items()}
+        if isinstance(raw_values, dict)
+        else {}
+    )
+    raw_fonts = data.get("field_fonts")
+    field_fonts = (
+        {str(k): str(v) for k, v in raw_fonts.items()}
+        if isinstance(raw_fonts, dict)
+        else {}
+    )
     return {
+        "country": raw_country,
+        "values": values,
+        "field_fonts": field_fonts,
         "license_number": (data.get("license_number") or "").strip(),
         "company_name": (data.get("company_name") or "").strip(),
         "company_type": (data.get("company_type") or "").strip(),
@@ -224,9 +281,51 @@ def logout():
 def index():
     user = g.current_user
     active_count = max(1, update_active_users())
+    countries = _get_all_countries()
+    selected_country = (request.args.get("country") or "dubai").strip().lower()
+    if selected_country not in countries:
+        selected_country = "dubai"
+
+    custom_template = None
+    more_values: dict[str, str] = {}
+    custom_random_values: dict[str, str] = {}
+    page_count = 3
+    if selected_country != "dubai":
+        tmpl = get_custom_template_by_slug(selected_country, include_pdf=True)
+        if tmpl:
+            page_count = get_pdf_page_count(tmpl["pdf_bytes"])
+            norm_fields = []
+            for f in tmpl["fields"]:
+                nf = dict(f)
+                sec = (nf.get("section") or ("more" if nf.get("is_more") else "main")).strip().lower()
+                if sec not in ("random", "main", "more"):
+                    sec = "main"
+                nf["section"] = sec
+                nf["is_more"] = sec == "more"
+                norm_fields.append(nf)
+                if sec == "random":
+                    custom_random_values[str(nf.get("id") or "")] = generate_custom_field_random_value(nf)
+            custom_template = {
+                "id": tmpl["id"],
+                "slug": tmpl["slug"],
+                "country_name": tmpl["country_name"],
+                "original_filename": tmpl["original_filename"],
+                "fields": norm_fields,
+                "page_count": page_count,
+            }
+            more_values = get_user_more_values(user["id"], selected_country)
+        else:
+            selected_country = "dubai"
+
     return render_template(
         "index.html",
         current_user=user,
+        countries=countries,
+        selected_country=selected_country,
+        custom_template=custom_template,
+        more_values=more_values,
+        custom_random_values=custom_random_values,
+        page_count=page_count,
         initial_license=generate_random_license_number(),
         initial_tax=generate_random_tax_registration(),
         initial_manager=generate_random_manager_name(),
@@ -247,16 +346,117 @@ def admin_dashboard():
             and last_seen
             and (now - float(last_seen)) <= ACTIVE_TTL_SECONDS
         )
+    custom_templates = list_custom_templates(include_pdf=False)
     active_count = max(1, update_active_users())
     created_account = session.pop("last_created_account", None)
     return render_template(
         "admin.html",
         current_user=user,
         accounts=accounts,
+        custom_templates=custom_templates,
         created_account=created_account,
         initial_active_users=active_count,
         using_postgres=is_postgres_configured(),
     )
+
+
+@app.post("/admin/templates")
+@login_required(admin_only=True)
+def admin_upload_template():
+    country_name = (request.form.get("country_name") or "").strip()
+    pdf_file = request.files.get("pdf_file")
+    if not country_name:
+        flash("Country name is required.", "error")
+        return redirect(url_for("admin_dashboard"))
+    if not pdf_file or not pdf_file.filename:
+        flash("Please choose a PDF template file to upload.", "error")
+        return redirect(url_for("admin_dashboard"))
+
+    pdf_bytes = pdf_file.read()
+    if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF"):
+        flash("Uploaded file does not appear to be a valid PDF.", "error")
+        return redirect(url_for("admin_dashboard"))
+
+    try:
+        extract_pdf_template_structure(pdf_bytes)
+        tmpl = create_custom_template(
+            country_name=country_name,
+            original_filename=pdf_file.filename,
+            pdf_bytes=pdf_bytes,
+            fields_config=[],
+        )
+        flash(
+            f"Uploaded template for '{tmpl['country_name']}'. Now add fields and click PDF text spots to map them.",
+            "success",
+        )
+        return redirect(url_for("admin_template_builder", template_id=tmpl["id"]))
+    except Exception as exc:
+        flash(f"Could not process PDF: {exc}", "error")
+        return redirect(url_for("admin_dashboard"))
+
+
+@app.get("/admin/templates/<int:template_id>")
+@login_required(admin_only=True)
+def admin_template_builder(template_id: int):
+    tmpl = get_custom_template_by_id(template_id, include_pdf=True)
+    if not tmpl:
+        flash("Template not found.", "error")
+        return redirect(url_for("admin_dashboard"))
+
+    structure = extract_pdf_template_structure(tmpl["pdf_bytes"])
+    active_count = max(1, update_active_users())
+    font_choices = {k: {"label": v["label"]} for k, v in FONT_STYLES.items()}
+    return render_template(
+        "admin_template_builder.html",
+        current_user=g.current_user,
+        font_styles=font_choices,
+        template={
+            "id": tmpl["id"],
+            "slug": tmpl["slug"],
+            "country_name": tmpl["country_name"],
+            "original_filename": tmpl["original_filename"],
+            "fields": tmpl["fields"],
+        },
+        structure=structure,
+        initial_active_users=active_count,
+    )
+
+
+@app.get("/admin/templates/<int:template_id>/page/<int:page_idx>.png")
+@login_required(admin_only=True)
+def admin_template_page_image(template_id: int, page_idx: int):
+    tmpl = get_custom_template_by_id(template_id, include_pdf=True)
+    if not tmpl:
+        return jsonify({"error": "not_found"}), 404
+    png_bytes = render_pdf_page_png(tmpl["pdf_bytes"], page_index=page_idx, dpi=150)
+    return send_file(io.BytesIO(png_bytes), mimetype="image/png", max_age=0)
+
+
+@app.post("/api/admin/templates/<int:template_id>")
+@login_required(admin_only=True)
+def api_admin_save_template(template_id: int):
+    data = request.get_json(silent=True) or {}
+    country_name = (data.get("country_name") or "").strip()
+    fields = data.get("fields")
+    if not isinstance(fields, list):
+        return jsonify({"error": "Invalid fields list."}), 400
+    try:
+        updated = update_custom_template(
+            template_id,
+            country_name=country_name,
+            fields_config=fields,
+        )
+        return jsonify({"ok": True, "template": updated})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.post("/admin/templates/<int:template_id>/delete")
+@login_required(admin_only=True)
+def admin_delete_template(template_id: int):
+    delete_custom_template(template_id)
+    flash("Template deleted.", "success")
+    return redirect(url_for("admin_dashboard"))
 
 
 @app.post("/admin/accounts")
@@ -342,6 +542,17 @@ def admin_delete_account(account_id: int):
 @app.get("/api/randomize")
 @login_required()
 def api_randomize():
+    country = (request.args.get("country") or "dubai").strip().lower()
+    if country != "dubai":
+        tmpl = get_custom_template_by_slug(country, include_pdf=False)
+        if not tmpl:
+            return jsonify({"error": "Unknown template"}), 404
+        values: dict[str, str] = {}
+        for f in tmpl["fields"]:
+            sec = (f.get("section") or ("more" if f.get("is_more") else "main")).strip().lower()
+            if sec == "random":
+                values[str(f.get("id") or "")] = generate_custom_field_random_value(f)
+        return jsonify({"values": values})
     return jsonify(
         {
             "license_number": generate_random_license_number(),
@@ -374,6 +585,71 @@ def api_leave():
     return jsonify({"active_users": count})
 
 
+@app.post("/api/more-values")
+@login_required()
+def api_save_more_values():
+    data = request.get_json(silent=True) or {}
+    country = (data.get("country") or "").strip().lower()
+    values = data.get("values")
+    if not country or not isinstance(values, dict):
+        return jsonify({"error": "Invalid payload"}), 400
+    save_user_more_values(g.current_user["id"], country, values)
+    return jsonify({"ok": True})
+
+
+def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
+    country = payload["country"]
+    if country == "dubai":
+        pdf_bytes = build_license_pdf_bytes(
+            license_number=payload["license_number"],
+            company_name=payload["company_name"],
+            company_type=payload["company_type"],
+            tax_registration=payload["tax_registration"],
+            address=payload["address"],
+            manager_name=payload["manager_name"],
+            phone_number=payload["phone_number"],
+            field_fonts=payload.get("field_fonts"),
+        )
+        filename = sanitize_filename(payload["company_name"])
+        return pdf_bytes, filename
+
+    tmpl = get_custom_template_by_slug(country, include_pdf=True)
+    if not tmpl:
+        raise ValueError(f"Unknown template country: {country}")
+
+    values = dict(payload.get("values") or {})
+    saved_more = get_user_more_values(g.current_user["id"], country)
+    for field in tmpl["fields"]:
+        fid = str(field.get("id") or "")
+        is_more = (field.get("section") == "more") or bool(field.get("is_more"))
+        if is_more and fid not in values and fid in saved_more:
+            values[fid] = saved_more[fid]
+
+    pdf_bytes = build_custom_template_pdf_bytes(
+        pdf_bytes=tmpl["pdf_bytes"],
+        fields_config=tmpl["fields"],
+        values=values,
+    )
+
+    filename_base = ""
+    for field in tmpl["fields"]:
+        if field.get("is_filename"):
+            filename_base = (values.get(str(field.get("id"))) or "").strip()
+            break
+    if not filename_base:
+        for field in tmpl["fields"]:
+            if "company" in (field.get("label") or "").lower():
+                filename_base = (values.get(str(field.get("id"))) or "").strip()
+                break
+    if not filename_base:
+        for field in tmpl["fields"]:
+            if (field.get("section") or "main") == "main" and not field.get("is_more"):
+                filename_base = (values.get(str(field.get("id"))) or "").strip()
+                break
+    filename = sanitize_filename(filename_base, fallback=f"{tmpl['country_name']} License")
+    return pdf_bytes, filename
+
+
 @app.post("/api/preview")
 @login_required()
 def api_preview():
@@ -382,7 +658,10 @@ def api_preview():
         page_index = int(request.args.get("page", 0))
     except ValueError:
         page_index = 0
-    pdf_bytes = build_license_pdf_bytes(**payload)
+    try:
+        pdf_bytes, _ = _render_pdf_from_payload(payload)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
     png_bytes = render_pdf_page_png(pdf_bytes, page_index=page_index, dpi=150)
     return send_file(
         io.BytesIO(png_bytes),
@@ -395,8 +674,10 @@ def api_preview():
 @login_required()
 def api_download():
     payload = _extract_payload()
-    pdf_bytes = build_license_pdf_bytes(**payload)
-    filename = sanitize_filename(payload["company_name"])
+    try:
+        pdf_bytes, filename = _render_pdf_from_payload(payload)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
     return send_file(
         io.BytesIO(pdf_bytes),
         mimetype="application/pdf",

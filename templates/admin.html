@@ -349,6 +349,7 @@
         <span class="active-dot"></span>
         <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's' }}</span>
       </div>
+      <a href="#addTemplateSection" class="btn btn-secondary">Add Template</a>
       <a href="{{ url_for('index') }}" class="btn btn-secondary">Open PDF Editor</a>
       <a href="{{ url_for('logout') }}" class="btn btn-secondary">Logout</a>
     </div>
@@ -414,6 +415,67 @@
           </div>
           <button type="submit" class="btn btn-primary">Add User &amp; Generate 18-Digit Key</button>
         </form>
+      </div>
+    </section>
+
+    <section class="grid-2" id="addTemplateSection">
+      <div class="card">
+        <h2>Add Template (Upload Country PDF)</h2>
+        <p class="desc">Upload any PDF template and assign a Country name. The country will automatically appear in the user navbar dropdown.</p>
+        <form method="POST" action="{{ url_for('admin_upload_template') }}" enctype="multipart/form-data">
+          <div class="field">
+            <label for="templateCountry">Country Name</label>
+            <input type="text" id="templateCountry" name="country_name" placeholder="e.g. UK, USA, Qatar, Singapore" required />
+          </div>
+          <div class="field">
+            <label for="templatePdfFile">Template PDF File</label>
+            <input type="file" id="templatePdfFile" name="pdf_file" accept="application/pdf,.pdf" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Upload &amp; Process PDF</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Country PDF Templates ({{ custom_templates | length + 1 }})</h2>
+        <p class="desc">Manage country templates shown in the PDF Editor navbar dropdown.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Country</th>
+                <th>Template File</th>
+                <th>Fields</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Dubai</strong></td>
+                <td><code>Aesthetic Finishes.pdf</code></td>
+                <td><span class="badge badge-admin">Built-in</span></td>
+                <td>
+                  <a href="{{ url_for('index', country='dubai') }}" class="btn btn-secondary btn-sm">Open</a>
+                </td>
+              </tr>
+              {% for tmpl in custom_templates %}
+                <tr>
+                  <td><strong>{{ tmpl.country_name }}</strong></td>
+                  <td><code>{{ tmpl.original_filename }}</code></td>
+                  <td>{{ tmpl.fields | length }}</td>
+                  <td>
+                    <div class="row-actions">
+                      <a href="{{ url_for('admin_template_builder', template_id=tmpl.id) }}" class="btn btn-secondary btn-sm">Configure Fields</a>
+                      <a href="{{ url_for('index', country=tmpl.slug) }}" class="btn btn-secondary btn-sm">Open</a>
+                      <form method="POST" action="{{ url_for('admin_delete_template', template_id=tmpl.id) }}" onsubmit="return confirm('Delete template {{ tmpl.country_name }}?');">
+                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
