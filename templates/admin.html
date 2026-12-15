@@ -479,6 +479,58 @@
       </div>
     </section>
 
+    <section class="grid-2" id="customFontsSection">
+      <div class="card">
+        <h2>Upload Custom Font (.ttf / .otf)</h2>
+        <p class="desc">Optional: if an uploaded PDF uses a rare font that is subsetted, upload its .ttf/.otf file once for a 100% exact match.</p>
+        <form method="POST" action="{{ url_for('admin_upload_font') }}" enctype="multipart/form-data">
+          <div class="field">
+            <label for="customFontName">Font Name (e.g. Arial, Montserrat, Gotham)</label>
+            <input type="text" id="customFontName" name="font_name" placeholder="Exact or family name" required />
+          </div>
+          <div class="field">
+            <label for="customFontFile">Font File (.ttf or .otf)</label>
+            <input type="file" id="customFontFile" name="font_file" accept=".ttf,.otf" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Upload Custom Font</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Uploaded Custom Fonts ({{ custom_fonts | length }})</h2>
+        <p class="desc">Automatically matched by name in Auto mode, or selectable per field in Template Builder.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Font Name</th>
+                <th>File</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if not custom_fonts %}
+                <tr>
+                  <td colspan="3" style="color:var(--muted);">No custom fonts uploaded yet.</td>
+                </tr>
+              {% endif %}
+              {% for cf in custom_fonts %}
+                <tr>
+                  <td><strong>{{ cf.name }}</strong></td>
+                  <td><code>{{ cf.original_filename }}</code></td>
+                  <td>
+                    <form method="POST" action="{{ url_for('admin_delete_font', font_id=cf.id) }}" onsubmit="return confirm('Delete font {{ cf.name }}?');">
+                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <section class="card">
       <h2 style="margin-bottom: 12px;">All Admins &amp; Users ({{ accounts | length }})</h2>
       <div class="table-wrap">

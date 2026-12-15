@@ -19,6 +19,7 @@ try:
 except ImportError:  # pragma: no cover
     pass
 
+import pymupdf
 from flask import (
     Flask,
     Response,
@@ -39,8 +40,10 @@ from db import (
     authenticate_account,
     clear_account_session,
     create_account,
+    create_custom_font,
     create_custom_template,
     delete_account,
+    delete_custom_font,
     delete_custom_template,
     get_account_by_id,
     get_custom_template_by_id,
@@ -49,6 +52,7 @@ from db import (
     init_db,
     is_postgres_configured,
     list_accounts,
+    list_custom_fonts,
     list_custom_templates,
     ping_db,
     regenerate_account_key,
@@ -347,6 +351,7 @@ def admin_dashboard():
             and (now - float(last_seen)) <= ACTIVE_TTL_SECONDS
         )
     custom_templates = list_custom_templates(include_pdf=False)
+    custom_fonts = list_custom_fonts(include_bytes=False)
     active_count = max(1, update_active_users())
     created_account = session.pop("last_created_account", None)
     return render_template(
@@ -354,10 +359,44 @@ def admin_dashboard():
         current_user=user,
         accounts=accounts,
         custom_templates=custom_templates,
+        custom_fonts=custom_fonts,
         created_account=created_account,
         initial_active_users=active_count,
         using_postgres=is_postgres_configured(),
     )
+
+
+@app.post("/admin/fonts")
+@login_required(admin_only=True)
+def admin_upload_font():
+    font_name = (request.form.get("font_name") or "").strip()
+    font_file = request.files.get("font_file")
+    if not font_name:
+        flash("Font name is required.", "error")
+        return redirect(url_for("admin_dashboard"))
+    if not font_file or not font_file.filename:
+        flash("Please choose a .ttf or .otf font file.", "error")
+        return redirect(url_for("admin_dashboard"))
+    font_bytes = font_file.read()
+    try:
+        pymupdf.Font(fontbuffer=font_bytes)
+        create_custom_font(
+            name=font_name,
+            original_filename=font_file.filename,
+            font_bytes=font_bytes,
+        )
+        flash(f"Uploaded custom font '{font_name}'.", "success")
+    except Exception as exc:
+        flash(f"Invalid font file: {exc}", "error")
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.post("/admin/fonts/<int:font_id>/delete")
+@login_required(admin_only=True)
+def admin_delete_font(font_id: int):
+    delete_custom_font(font_id)
+    flash("Custom font deleted.", "success")
+    return redirect(url_for("admin_dashboard"))
 
 
 @app.post("/admin/templates")
@@ -406,6 +445,8 @@ def admin_template_builder(template_id: int):
     structure = extract_pdf_template_structure(tmpl["pdf_bytes"])
     active_count = max(1, update_active_users())
     font_choices = {k: {"label": v["label"]} for k, v in FONT_STYLES.items()}
+    for cf in list_custom_fonts(include_bytes=False):
+        font_choices[f"uploaded:{cf['id']}"] = {"label": f"Uploaded: {cf['name']}"}
     return render_template(
         "admin_template_builder.html",
         current_user=g.current_user,
@@ -625,10 +666,12 @@ def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
         if is_more and fid not in values and fid in saved_more:
             values[fid] = saved_more[fid]
 
+    custom_fonts = list_custom_fonts(include_bytes=True)
     pdf_bytes = build_custom_template_pdf_bytes(
         pdf_bytes=tmpl["pdf_bytes"],
         fields_config=tmpl["fields"],
         values=values,
+        custom_fonts=custom_fonts,
     )
 
     filename_base = ""

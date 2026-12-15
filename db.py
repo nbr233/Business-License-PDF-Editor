@@ -226,6 +226,17 @@ def init_db() -> None:
                 )
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS custom_fonts (
+                    id SERIAL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    font_bytes BYTEA NOT NULL,
+                    created_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
         else:
             cur.execute(
                 """
@@ -280,6 +291,17 @@ def init_db() -> None:
                     values_json TEXT NOT NULL DEFAULT '{}',
                     updated_at REAL NOT NULL,
                     PRIMARY KEY (account_id, template_slug)
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS custom_fonts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    font_bytes BLOB NOT NULL,
+                    created_at REAL NOT NULL
                 )
                 """
             )
@@ -774,3 +796,61 @@ def save_user_more_values(
                 """,
                 (account_id, template_slug, payload, now),
             )
+
+
+def create_custom_font(
+    *, name: str, original_filename: str, font_bytes: bytes
+) -> dict[str, Any]:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Font name is required.")
+    if not font_bytes:
+        raise ValueError("Font file is empty.")
+    now = time.time()
+    with _db_cursor() as (cur, pg):
+        if pg:
+            cur.execute(
+                """
+                INSERT INTO custom_fonts (name, original_filename, font_bytes, created_at)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id, name, original_filename, created_at
+                """,
+                (clean_name, original_filename or "font.ttf", psycopg2.Binary(font_bytes), now),
+            )
+            return dict(cur.fetchone())
+        cur.execute(
+            """
+            INSERT INTO custom_fonts (name, original_filename, font_bytes, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (clean_name, original_filename or "font.ttf", sqlite3.Binary(font_bytes), now),
+        )
+        return {
+            "id": cur.lastrowid,
+            "name": clean_name,
+            "original_filename": original_filename or "font.ttf",
+            "created_at": now,
+        }
+
+
+def list_custom_fonts(*, include_bytes: bool = False) -> list[dict[str, Any]]:
+    cols = "*" if include_bytes else "id, name, original_filename, created_at"
+    with _db_cursor() as (cur, _pg):
+        cur.execute(f"SELECT {cols} FROM custom_fonts ORDER BY created_at DESC")
+        out = []
+        for row in cur.fetchall():
+            if row is None:
+                continue
+            d = dict(row)
+            if include_bytes and "font_bytes" in d and d["font_bytes"] is not None:
+                d["font_bytes"] = bytes(d["font_bytes"])
+            out.append(d)
+        return out
+
+
+def delete_custom_font(font_id: int) -> None:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("DELETE FROM custom_fonts WHERE id = ?", pg),
+            (font_id,),
+        )

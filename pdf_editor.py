@@ -26,8 +26,13 @@ FONT_CANDIDATES = [
 ]
 
 FONT_STYLES = {
+    "auto": {
+        "label": "Auto (Match Original PDF)",
+        "files": [],
+        "builtin": "helv",
+    },
     "arial": {
-        "label": "Arial (Default)",
+        "label": "Arial",
         "files": FONT_CANDIDATES,
         "builtin": "helv",
     },
@@ -38,6 +43,44 @@ FONT_STYLES = {
             Path(r"C:\Windows\Fonts\arialbd.ttf"),
             Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
             Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"),
+        ],
+        "builtin": "hebo",
+    },
+    "arial_italic": {
+        "label": "Arial Italic",
+        "files": [
+            BASE_DIR / "fonts" / "ariali.ttf",
+            Path(r"C:\Windows\Fonts\ariali.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf"),
+            Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Italic.ttf"),
+        ],
+        "builtin": "heit",
+    },
+    "arial_bold_italic": {
+        "label": "Arial Bold Italic",
+        "files": [
+            BASE_DIR / "fonts" / "arialbi.ttf",
+            Path(r"C:\Windows\Fonts\arialbi.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf"),
+            Path("/usr/share/fonts/truetype/liberation2/LiberationSans-BoldItalic.ttf"),
+        ],
+        "builtin": "hebi",
+    },
+    "calibri": {
+        "label": "Calibri",
+        "files": [
+            BASE_DIR / "fonts" / "calibri.ttf",
+            Path(r"C:\Windows\Fonts\calibri.ttf"),
+            Path("/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf"),
+        ],
+        "builtin": "helv",
+    },
+    "calibri_bold": {
+        "label": "Calibri Bold",
+        "files": [
+            BASE_DIR / "fonts" / "calibrib.ttf",
+            Path(r"C:\Windows\Fonts\calibrib.ttf"),
+            Path("/usr/share/fonts/truetype/crosextra/Carlito-Bold.ttf"),
         ],
         "builtin": "hebo",
     },
@@ -61,6 +104,24 @@ FONT_STYLES = {
         ],
         "builtin": "cobo",
     },
+    "courier_new_italic": {
+        "label": "Courier New Italic",
+        "files": [
+            BASE_DIR / "fonts" / "couri.ttf",
+            Path(r"C:\Windows\Fonts\couri.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationMono-Italic.ttf"),
+        ],
+        "builtin": "coit",
+    },
+    "courier_new_bold_italic": {
+        "label": "Courier New Bold Italic",
+        "files": [
+            BASE_DIR / "fonts" / "courbi.ttf",
+            Path(r"C:\Windows\Fonts\courbi.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationMono-BoldItalic.ttf"),
+        ],
+        "builtin": "cobi",
+    },
     "times_new_roman": {
         "label": "Times New Roman",
         "files": [
@@ -71,7 +132,130 @@ FONT_STYLES = {
         ],
         "builtin": "tiro",
     },
+    "times_new_roman_bold": {
+        "label": "Times New Roman Bold",
+        "files": [
+            BASE_DIR / "fonts" / "timesbd.ttf",
+            Path(r"C:\Windows\Fonts\timesbd.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"),
+            Path("/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf"),
+        ],
+        "builtin": "tibo",
+    },
+    "times_new_roman_italic": {
+        "label": "Times New Roman Italic",
+        "files": [
+            BASE_DIR / "fonts" / "timesi.ttf",
+            Path(r"C:\Windows\Fonts\timesi.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf"),
+        ],
+        "builtin": "tiit",
+    },
+    "times_new_roman_bold_italic": {
+        "label": "Times New Roman Bold Italic",
+        "files": [
+            BASE_DIR / "fonts" / "timesbi.ttf",
+            Path(r"C:\Windows\Fonts\timesbi.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf"),
+        ],
+        "builtin": "tibi",
+    },
+    "verdana": {
+        "label": "Verdana",
+        "files": [BASE_DIR / "fonts" / "verdana.ttf", Path(r"C:\Windows\Fonts\verdana.ttf")],
+        "builtin": "helv",
+    },
+    "verdana_bold": {
+        "label": "Verdana Bold",
+        "files": [BASE_DIR / "fonts" / "verdanab.ttf", Path(r"C:\Windows\Fonts\verdanab.ttf")],
+        "builtin": "hebo",
+    },
+    "tahoma": {
+        "label": "Tahoma",
+        "files": [BASE_DIR / "fonts" / "tahoma.ttf", Path(r"C:\Windows\Fonts\tahoma.ttf")],
+        "builtin": "helv",
+    },
+    "tahoma_bold": {
+        "label": "Tahoma Bold",
+        "files": [BASE_DIR / "fonts" / "tahomabd.ttf", Path(r"C:\Windows\Fonts\tahomabd.ttf")],
+        "builtin": "hebo",
+    },
+    "georgia": {
+        "label": "Georgia",
+        "files": [BASE_DIR / "fonts" / "georgia.ttf", Path(r"C:\Windows\Fonts\georgia.ttf")],
+        "builtin": "tiro",
+    },
+    "segoe_ui": {
+        "label": "Segoe UI",
+        "files": [BASE_DIR / "fonts" / "segoeui.ttf", Path(r"C:\Windows\Fonts\segoeui.ttf")],
+        "builtin": "helv",
+    },
+    "segoe_ui_bold": {
+        "label": "Segoe UI Bold",
+        "files": [BASE_DIR / "fonts" / "segoeuib.ttf", Path(r"C:\Windows\Fonts\segoeuib.ttf")],
+        "builtin": "hebo",
+    },
 }
+
+
+def strip_subset_prefix(font_name: str) -> str:
+    """Remove 6-letter PDF subset prefix like 'EMQMJM+ArialMT' -> 'ArialMT'."""
+    return re.sub(r"^[A-Z]{6}\+", "", (font_name or "").strip())
+
+
+def auto_match_font_style(pdf_font: str, pdf_flags: int = 0) -> str:
+    """Map an extracted PDF font name + flags to the closest FONT_STYLES key."""
+    clean = strip_subset_prefix(pdf_font).lower()
+    is_bold = bool(pdf_flags & 16) or any(k in clean for k in ("bold", "heavy", "black", "semibold", "demi", "-bd", "bd"))
+    is_italic = bool(pdf_flags & 2) or any(k in clean for k in ("italic", "oblique", "slant", "-it", "bi"))
+    is_mono = bool(pdf_flags & 8) or any(k in clean for k in ("courier", "mono", "consolas", "menlo", "inconsolata"))
+    is_serif = (bool(pdf_flags & 4) or any(k in clean for k in ("times", "serif", "georgia", "garamond", "cambria"))) and not is_mono
+
+    if "courier" in clean or is_mono:
+        if is_bold and is_italic:
+            return "courier_new_bold_italic"
+        if is_bold:
+            return "courier_new_bold"
+        if is_italic:
+            return "courier_new_italic"
+        return "courier_new"
+
+    if "calibri" in clean:
+        return "calibri_bold" if is_bold else "calibri"
+    if "verdana" in clean:
+        return "verdana_bold" if is_bold else "verdana"
+    if "tahoma" in clean:
+        return "tahoma_bold" if is_bold else "tahoma"
+    if "segoe" in clean:
+        return "segoe_ui_bold" if is_bold else "segoe_ui"
+
+    if "arial" in clean or "helvetica" in clean or "sans" in clean:
+        if is_bold and is_italic:
+            return "arial_bold_italic"
+        if is_bold:
+            return "arial_bold"
+        if is_italic:
+            return "arial_italic"
+        return "arial"
+
+    if "georgia" in clean:
+        return "georgia"
+    if "times" in clean or is_serif:
+        if is_bold and is_italic:
+            return "times_new_roman_bold_italic"
+        if is_bold:
+            return "times_new_roman_bold"
+        if is_italic:
+            return "times_new_roman_italic"
+        return "times_new_roman"
+
+    if is_bold and is_italic:
+        return "arial_bold_italic"
+    if is_bold:
+        return "arial_bold"
+    if is_italic:
+        return "arial_italic"
+    return "arial"
 
 MANAGER_NAMES = [
     "Laila Shibli",
@@ -408,6 +592,13 @@ def extract_pdf_template_structure(pdf_bytes: bytes) -> dict:
         pages_out = []
         for page_idx, page in enumerate(doc):
             rect = page.rect
+            font_xref_by_name: dict[str, int] = {}
+            for fitem in page.get_fonts(full=True):
+                fxref, _fext, _ftype, fbase = fitem[:4]
+                if fbase:
+                    font_xref_by_name[fbase] = int(fxref)
+                    font_xref_by_name[strip_subset_prefix(fbase)] = int(fxref)
+
             raw_spans = []
             rd = page.get_text("rawdict")
             for b in rd.get("blocks", []):
@@ -439,6 +630,9 @@ def extract_pdf_template_structure(pdf_bytes: bytes) -> dict:
                         y1 = max(cb[3] for cb in char_boxes)
                         ox, oy = char_boxes[0][4], char_boxes[0][5]
                         c_int = int(s.get("color", 0))
+                        raw_font = str(s.get("font") or "")
+                        clean_font = strip_subset_prefix(raw_font)
+                        flags_int = int(s.get("flags", 0))
                         raw_spans.append(
                             {
                                 "page": page_idx,
@@ -447,6 +641,12 @@ def extract_pdf_template_structure(pdf_bytes: bytes) -> dict:
                                 "bbox": [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)],
                                 "origin": [round(ox, 2), round(oy, 2)],
                                 "fontsize": round(float(s.get("size", 10.0)), 2),
+                                "pdf_font": clean_font,
+                                "pdf_raw_font": raw_font,
+                                "pdf_flags": flags_int,
+                                "pdf_font_xref": font_xref_by_name.get(raw_font)
+                                or font_xref_by_name.get(clean_font),
+                                "detected_style": auto_match_font_style(clean_font, flags_int),
                                 "color": [
                                     round(((c_int >> 16) & 0xFF) / 255.0, 4),
                                     round(((c_int >> 8) & 0xFF) / 255.0, 4),
@@ -489,17 +689,91 @@ def extract_pdf_template_structure(pdf_bytes: bytes) -> dict:
         doc.close()
 
 
+def _try_embedded_pdf_font(
+    doc: pymupdf.Document,
+    page: pymupdf.Page,
+    target: dict,
+    text: str,
+    cache: dict[str, tuple[str, pymupdf.Font]],
+) -> tuple[str, pymupdf.Font] | None:
+    """Use the PDF's own embedded font bytes when non-subsetted and full glyph coverage exists."""
+    xref = target.get("pdf_font_xref")
+    raw_font = str(target.get("pdf_raw_font") or "")
+    # Subsetted fonts (6-char prefix like 'EMQMJM+') may have CID remapping or missing glyphs
+    if not xref or re.match(r"^[A-Z]{6}\+", raw_font):
+        return None
+    cache_key = f"embedded_{xref}"
+    if cache_key in cache:
+        fname, fobj = cache[cache_key]
+        if all(fobj.has_glyph(ord(ch)) for ch in text if not ch.isspace()):
+            return fname, fobj
+        return None
+
+    try:
+        _name, ext, _subtype, buf = doc.extract_font(int(xref))
+        if not buf or ext not in ("ttf", "otf"):
+            return None
+        fobj = pymupdf.Font(fontbuffer=buf)
+        if not all(fobj.has_glyph(ord(ch)) for ch in text if not ch.isspace()):
+            return None
+        fname = f"pdf_emb_{xref}"
+        page.insert_font(fontname=fname, fontbuffer=buf)
+        pair = (fname, fobj)
+        cache[cache_key] = pair
+        return pair
+    except Exception:
+        return None
+
+
+def _try_uploaded_custom_font(
+    page: pymupdf.Page,
+    custom_fonts: list[dict],
+    *,
+    explicit_id: int | None = None,
+    pdf_font_name: str = "",
+    cache: dict[str, tuple[str, pymupdf.Font]],
+) -> tuple[str, pymupdf.Font] | None:
+    """Resolve an admin-uploaded TTF/OTF font by ID or matching font name."""
+    if not custom_fonts:
+        return None
+    chosen = None
+    if explicit_id is not None:
+        chosen = next((cf for cf in custom_fonts if int(cf["id"]) == explicit_id), None)
+    elif pdf_font_name:
+        norm = re.sub(r"[^a-z0-9]", "", strip_subset_prefix(pdf_font_name).lower())
+        for cf in custom_fonts:
+            cf_norm = re.sub(r"[^a-z0-9]", "", (cf.get("name") or "").lower())
+            if cf_norm and (cf_norm == norm or cf_norm in norm or norm in cf_norm):
+                chosen = cf
+                break
+    if not chosen or not chosen.get("font_bytes"):
+        return None
+
+    cache_key = f"uploaded_{chosen['id']}"
+    if cache_key in cache:
+        return cache[cache_key]
+    buf = bytes(chosen["font_bytes"])
+    fobj = pymupdf.Font(fontbuffer=buf)
+    fname = f"uploaded_font_{chosen['id']}"
+    page.insert_font(fontname=fname, fontbuffer=buf)
+    pair = (fname, fobj)
+    cache[cache_key] = pair
+    return pair
+
+
 def build_custom_template_pdf_bytes(
     *,
     pdf_bytes: bytes,
     fields_config: list[dict],
     values: dict[str, str],
     field_fonts: dict[str, str] | None = None,
+    custom_fonts: list[dict] | None = None,
 ) -> bytes:
     """Edit an uploaded custom template PDF in memory according to mapped field targets."""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         fonts_map = field_fonts or {}
+        uploaded_fonts = custom_fonts or []
         targets_by_page: dict[int, list[tuple[dict, dict]]] = {}
         for field in fields_config or []:
             for target in field.get("targets") or []:
@@ -533,8 +807,38 @@ def build_custom_template_pdf_bytes(
                 if not val:
                     continue
 
-                style_key = fonts_map.get(fid) or field.get("font_style") or "arial"
-                fontname, measure_font = _resolve_page_font(page, style_key, font_cache)
+                style_key = str(fonts_map.get(fid) or field.get("font_style") or "auto").strip()
+                resolved: tuple[str, pymupdf.Font] | None = None
+                if style_key.startswith("uploaded:"):
+                    try:
+                        cf_id = int(style_key.split(":", 1)[1])
+                        resolved = _try_uploaded_custom_font(
+                            page, uploaded_fonts, explicit_id=cf_id, cache=font_cache
+                        )
+                    except ValueError:
+                        resolved = None
+                elif style_key == "auto":
+                    # 1) Exact unsubsetted embedded PDF font if full glyph coverage exists
+                    resolved = _try_embedded_pdf_font(doc, page, target, val, font_cache)
+                    # 2) Admin-uploaded matching TTF/OTF font
+                    if resolved is None:
+                        resolved = _try_uploaded_custom_font(
+                            page,
+                            uploaded_fonts,
+                            pdf_font_name=str(target.get("pdf_font") or ""),
+                            cache=font_cache,
+                        )
+                    # 3) Auto-match font family + bold/italic/serif/mono flags
+                    if resolved is None:
+                        matched_key = target.get("detected_style") or auto_match_font_style(
+                            str(target.get("pdf_font") or ""),
+                            int(target.get("pdf_flags") or 0),
+                        )
+                        resolved = _resolve_page_font(page, matched_key, font_cache)
+
+                if resolved is None:
+                    resolved = _resolve_page_font(page, style_key if style_key != "auto" else "arial", font_cache)
+                fontname, measure_font = resolved
 
                 origin = target.get("origin")
                 bbox = target.get("redact") or target.get("bbox") or [50, 50, 200, 62]

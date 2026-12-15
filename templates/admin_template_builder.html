@@ -595,7 +595,7 @@
         f.section = f.is_more ? "more" : "main";
       }
       f.is_more = f.section === "more";
-      if (!f.font_style) f.font_style = "arial";
+      if (!f.font_style) f.font_style = "auto";
       if (!f.random_type) f.random_type = "digits";
       if (!f.random_digits) f.random_digits = 5;
       if (f.random_template === undefined) f.random_template = "";
@@ -659,7 +659,7 @@
         id,
         label: defaultLabel,
         section,
-        font_style: "arial",
+        font_style: "auto",
         input_type: "text",
         random_type: "digits",
         random_digits: 5,
@@ -752,6 +752,11 @@
         origin: first.origin,
         fontsize: first.fontsize,
         color: first.color,
+        pdf_font: first.pdf_font || "",
+        pdf_raw_font: first.pdf_raw_font || "",
+        pdf_flags: first.pdf_flags || 0,
+        pdf_font_xref: first.pdf_font_xref || null,
+        detected_style: first.detected_style || "arial",
         max_width: Number(maxW.toFixed(2)),
         line_height: lineHeight,
         original_text: joinedText,
@@ -861,7 +866,7 @@
         opt.textContent = "Font: " + meta.label;
         fontSel.appendChild(opt);
       });
-      fontSel.value = field.font_style || "arial";
+      fontSel.value = field.font_style || "auto";
       fontSel.addEventListener("change", () => {
         field.font_style = fontSel.value;
       });
@@ -957,7 +962,8 @@
           const chip = document.createElement("div");
           chip.className = "spot-chip";
           const txt = document.createElement("span");
-          txt.textContent = `P${(t.page || 0) + 1}: "${(t.original_text || "Custom Box").replace(/\n/g, " / ")}"`;
+          const fontTag = t.pdf_font ? ` [${t.pdf_font}]` : "";
+          txt.textContent = `P${(t.page || 0) + 1}: "${(t.original_text || "Custom Box").replace(/\n/g, " / ")}"${fontTag}`;
           const x = document.createElement("button");
           x.type = "button";
           x.textContent = "×";
@@ -1153,6 +1159,11 @@
         origin,
         fontsize: sp.fontsize,
         color: sp.color,
+        pdf_font: sp.pdf_font || "",
+        pdf_raw_font: sp.pdf_raw_font || "",
+        pdf_flags: sp.pdf_flags || 0,
+        pdf_font_xref: sp.pdf_font_xref || null,
+        detected_style: sp.detected_style || "arial",
         max_width: maxWidth,
         line_height: Number((sp.fontsize * 1.22).toFixed(2)),
         original_text: subText,
@@ -1222,6 +1233,11 @@
                 origin: sp.origin,
                 fontsize: sp.fontsize,
                 color: sp.color,
+                pdf_font: sp.pdf_font || "",
+                pdf_raw_font: sp.pdf_raw_font || "",
+                pdf_flags: sp.pdf_flags || 0,
+                pdf_font_xref: sp.pdf_font_xref || null,
+                detected_style: sp.detected_style || "arial",
                 max_width: sp.max_width,
                 line_height: Number((sp.fontsize * 1.22).toFixed(2)),
                 original_text: sp.text,
