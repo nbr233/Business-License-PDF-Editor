@@ -18,6 +18,7 @@ from typing import Any, Iterator
 try:
     import psycopg2
     import psycopg2.extras
+    import psycopg2.pool
 except ImportError:  # pragma: no cover
     psycopg2 = None
 
@@ -25,6 +26,9 @@ BASE_DIR = Path(__file__).resolve().parent
 LOCAL_SQLITE_PATH = BASE_DIR / "local_dev.db"
 ACTIVE_TTL_SECONDS = 15
 _DB_LOCK = Lock()
+_PG_POOL: Any = None
+_PG_POOL_PID: int | None = None
+_PG_POOL_LOCK = Lock()
 
 
 def generate_activation_key() -> str:
@@ -49,19 +53,52 @@ def _normalize_sql(sql: str, use_postgres: bool) -> str:
     return sql
 
 
+def _get_pg_pool(db_url: str) -> Any:
+    global _PG_POOL, _PG_POOL_PID
+    pid = os.getpid()
+    if _PG_POOL is not None and _PG_POOL_PID == pid:
+        return _PG_POOL
+    with _PG_POOL_LOCK:
+        if _PG_POOL is None or _PG_POOL_PID != pid:
+            _PG_POOL = psycopg2.pool.ThreadedConnectionPool(
+                minconn=1,
+                maxconn=10,
+                dsn=db_url,
+                connect_timeout=10,
+            )
+            _PG_POOL_PID = pid
+    return _PG_POOL
+
+
 @contextmanager
 def _db_cursor() -> Iterator[tuple[Any, bool]]:
     db_url = _get_database_url()
     if db_url:
         if psycopg2 is None:
             raise RuntimeError("psycopg2-binary is required when DATABASE_URL is set.")
-        conn = psycopg2.connect(db_url)
+        pool = _get_pg_pool(db_url)
+        conn = pool.getconn()
+        # Discard dead/closed pooled connections (e.g. after idle DB restart)
+        try:
+            if conn.closed:
+                raise psycopg2.InterfaceError("closed connection")
+            with conn.cursor() as ping_cur:
+                ping_cur.execute("SELECT 1")
+            conn.rollback()
+        except Exception:
+            pool.putconn(conn, close=True)
+            conn = pool.getconn()
+
+        broken = False
         try:
             with conn:
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     yield cur, True
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            broken = True
+            raise
         finally:
-            conn.close()
+            pool.putconn(conn, close=broken or bool(conn.closed))
     else:
         with _DB_LOCK:
             conn = sqlite3.connect(LOCAL_SQLITE_PATH, timeout=5.0)
@@ -74,10 +111,23 @@ def _db_cursor() -> Iterator[tuple[Any, bool]]:
                 conn.close()
 
 
+def ping_db() -> bool:
+    """Verify database connectivity."""
+    try:
+        with _db_cursor() as (cur, _pg):
+            cur.execute("SELECT 1")
+            cur.fetchone()
+        return True
+    except Exception:
+        return False
+
+
 def init_db() -> None:
     """Create required tables and seed an initial admin if none exists."""
     with _db_cursor() as (cur, pg):
         if pg:
+            # Serialize DDL across concurrent Gunicorn workers to prevent pg_type race
+            cur.execute("SELECT pg_advisory_xact_lock(84920173)")
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS accounts (

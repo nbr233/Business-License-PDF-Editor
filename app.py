@@ -31,6 +31,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from db import (
     ACTIVE_TTL_SECONDS,
@@ -42,6 +43,7 @@ from db import (
     init_db,
     is_postgres_configured,
     list_accounts,
+    ping_db,
     regenerate_account_key,
     start_user_session,
     toggle_account_active,
@@ -58,13 +60,31 @@ from pdf_editor import (
 )
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.secret_key = (
     os.environ.get("SECRET_KEY")
     or "local-dev-secret-change-in-production-7f9a2b4c8e1d"
 )
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("RENDER", "").lower() == "true",
+)
+
+
+def _init_db_with_retry(attempts: int = 3, delay: float = 1.5) -> None:
+    for idx in range(attempts):
+        try:
+            init_db()
+            return
+        except Exception:
+            if idx == attempts - 1:
+                raise
+            time.sleep(delay)
+
 
 # Initialize database schema & bootstrap admin on startup
-init_db()
+_init_db_with_retry()
 
 
 def _is_api_request() -> bool:
@@ -154,7 +174,9 @@ def _extract_payload() -> dict[str, str]:
 
 @app.get("/health")
 def health() -> tuple[Response, int]:
-    return jsonify({"status": "ok", "postgres": is_postgres_configured()}), 200
+    db_ok = ping_db()
+    status_code = 200 if db_ok else 503
+    return jsonify({"status": "ok" if db_ok else "degraded", "postgres": is_postgres_configured()}), status_code
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -356,7 +378,10 @@ def api_leave():
 @login_required()
 def api_preview():
     payload = _extract_payload()
-    page_index = int(request.args.get("page", 0))
+    try:
+        page_index = int(request.args.get("page", 0))
+    except ValueError:
+        page_index = 0
     pdf_bytes = build_license_pdf_bytes(**payload)
     png_bytes = render_pdf_page_png(pdf_bytes, page_index=page_index, dpi=150)
     return send_file(
