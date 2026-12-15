@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -18,7 +19,9 @@
       --radius: 12px;
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
 
     body {
       margin: 0;
@@ -42,9 +45,24 @@
       z-index: 20;
     }
 
-    .topbar h1 { margin: 0; font-size: 17px; color: #0357a3; }
-    .topbar .subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .topbar h1 {
+      margin: 0;
+      font-size: 17px;
+      color: #0357a3;
+    }
+
+    .topbar .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
 
     .btn {
       display: inline-flex;
@@ -60,14 +78,46 @@
       border: 1px solid transparent;
     }
 
-    .btn-primary { background: var(--primary); color: #ffffff; }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-secondary { background: #f8fafc; border-color: var(--border); color: #334155; }
-    .btn-secondary:hover { background: #e2e8f0; }
-    .btn-warning { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
-    .btn-warning:hover { background: #fef3c7; }
-    .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 6px; }
-    .btn-danger { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: #f8fafc;
+      border-color: var(--border);
+      color: #334155;
+    }
+
+    .btn-secondary:hover {
+      background: #e2e8f0;
+    }
+
+    .btn-warning {
+      background: #fffbeb;
+      border-color: #fcd34d;
+      color: #92400e;
+    }
+
+    .btn-warning:hover {
+      background: #fef3c7;
+    }
+
+    .btn-sm {
+      padding: 5px 9px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+
+    .btn-danger {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: var(--danger);
+    }
 
     .mode-btn.active {
       background: var(--primary);
@@ -86,7 +136,9 @@
     }
 
     @media (max-width: 1050px) {
-      .layout { grid-template-columns: 1fr; }
+      .layout {
+        grid-template-columns: 1fr;
+      }
     }
 
     .card {
@@ -162,7 +214,9 @@
       display: none;
     }
 
-    .field-card.active .active-tag { display: inline-block; }
+    .field-card.active .active-tag {
+      display: inline-block;
+    }
 
     .field-controls {
       display: grid;
@@ -251,7 +305,8 @@
       margin-bottom: 10px;
     }
 
-    .page-tabs, .mode-tabs {
+    .page-tabs,
+    .mode-tabs {
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
@@ -278,7 +333,9 @@
       color: #92400e;
     }
 
-    .merge-bar.show { display: flex; }
+    .merge-bar.show {
+      display: flex;
+    }
 
     .pdf-stage-wrap {
       background: #e2e8f0;
@@ -305,7 +362,10 @@
       pointer-events: none;
     }
 
-    .overlay-layer { position: absolute; inset: 0; }
+    .overlay-layer {
+      position: absolute;
+      inset: 0;
+    }
 
     .span-box {
       position: absolute;
@@ -346,7 +406,11 @@
       z-index: 10;
     }
 
-    .save-status { font-size: 12px; color: #065f46; font-weight: 600; }
+    .save-status {
+      font-size: 12px;
+      color: #065f46;
+      font-weight: 600;
+    }
 
     /* Split Sub-Span Modal */
     .modal-backdrop {
@@ -360,7 +424,9 @@
       z-index: 50;
     }
 
-    .modal-backdrop.open { display: flex; }
+    .modal-backdrop.open {
+      display: flex;
+    }
 
     .modal-card {
       width: 100%;
@@ -371,7 +437,12 @@
       box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
     }
 
-    .modal-card h3 { margin: 0 0 6px; font-size: 16px; color: #0f172a; }
+    .modal-card h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: #0f172a;
+    }
+
     .modal-preview {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 14px;
@@ -384,7 +455,10 @@
       line-height: 1.5;
     }
 
-    .keep-part { color: #64748b; }
+    .keep-part {
+      color: #64748b;
+    }
+
     .replace-part {
       background: #bbf7d0;
       color: #065f46;
@@ -401,17 +475,14 @@
     }
   </style>
 </head>
-<body
-  style="visibility: hidden;"
-  data-template-id="{{ template.id }}"
-  data-structure="{{ structure | tojson }}"
-  data-font-styles="{{ font_styles | tojson }}"
-  data-fields="{{ template.fields | tojson }}"
->
+
+<body style="visibility: hidden;" data-template-id="{{ template.id }}" data-structure='{{ structure | tojson }}'
+  data-font-styles='{{ font_styles | tojson }}' data-fields='{{ template.fields | tojson }}'>
   <header class="topbar">
     <div>
       <h1>Template Field Mapper — {{ template.country_name }}</h1>
-      <div class="subtitle">File: <code>{{ template.original_filename }}</code> • {{ structure.page_count }} page(s)</div>
+      <div class="subtitle">File: <code>{{ template.original_filename }}</code> • {{ structure.page_count }} page(s)
+      </div>
     </div>
     <div class="topbar-actions">
       <span class="save-status" id="saveStatus"></span>
@@ -424,7 +495,8 @@
   <main class="layout">
     <section class="card">
       <div style="margin-bottom: 10px;">
-        <label for="countryNameInput" style="display:block;font-size:13px;font-weight:700;margin-bottom:5px;">Country Name (shown in User Navbar)</label>
+        <label for="countryNameInput" style="display:block;font-size:13px;font-weight:700;margin-bottom:5px;">Country
+          Name (shown in User Navbar)</label>
         <input type="text" id="countryNameInput" class="input-inline" value="{{ template.country_name }}" />
       </div>
 
@@ -492,11 +564,13 @@
       <div id="splitQuickBtns" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
       <div class="range-grid">
         <div>
-          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Start Index: <span id="splitStartLbl">0</span></label>
+          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Start Index: <span
+              id="splitStartLbl">0</span></label>
           <input type="range" id="splitStartRange" min="0" max="1" value="0" style="width:100%;" />
         </div>
         <div>
-          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">End Index: <span id="splitEndLbl">1</span></label>
+          <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">End Index: <span
+              id="splitEndLbl">1</span></label>
           <input type="range" id="splitEndRange" min="1" max="1" value="1" style="width:100%;" />
         </div>
       </div>
@@ -576,10 +650,10 @@
         section === "random"
           ? "Random Number " + (countInSec + 1)
           : section === "more"
-          ? "More Field " + (countInSec + 1)
-          : countInSec === 0
-          ? "Company Name"
-          : "Field " + (countInSec + 1);
+            ? "More Field " + (countInSec + 1)
+            : countInSec === 0
+              ? "Company Name"
+              : "Field " + (countInSec + 1);
 
       fields.push({
         id,
@@ -1351,4 +1425,5 @@
     })();
   </script>
 </body>
+
 </html>
