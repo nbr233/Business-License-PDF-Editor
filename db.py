@@ -1,4 +1,4 @@
-"""Database layer for accounts, 18-digit activation keys, single-device sessions, and presence.
+"""Database layer for accounts, 18-character activation keys, single-device sessions, and presence.
 
 Uses PostgreSQL via DATABASE_URL in production (e.g. Render), with a local SQLite
 fallback only when DATABASE_URL is not set during local development.
@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import sqlite3
+import string
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,10 +33,50 @@ _PG_POOL: Any = None
 _PG_POOL_PID: int | None = None
 _PG_POOL_LOCK = Lock()
 
+# ---------------------------------------------------------------------------
+# Activation key settings
+# ---------------------------------------------------------------------------
+KEY_LENGTH = 18
+KEY_UPPER = string.ascii_uppercase
+KEY_LOWER = string.ascii_lowercase
+KEY_DIGITS = string.digits
+KEY_SPECIAL = "!@#$%^&*-_+="
+KEY_ALL = KEY_UPPER + KEY_LOWER + KEY_DIGITS + KEY_SPECIAL
+
+
+def _build_random_key() -> str:
+    """18 chars: at least 1 uppercase, 1 lowercase, 1 digit and 1 special character."""
+    chars = [
+        secrets.choice(KEY_UPPER),
+        secrets.choice(KEY_LOWER),
+        secrets.choice(KEY_DIGITS),
+        secrets.choice(KEY_SPECIAL),
+    ]
+    chars += [secrets.choice(KEY_ALL) for _ in range(KEY_LENGTH - len(chars))]
+    # Cryptographically secure shuffle so required chars are not always at the start
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+def _key_exists(key: str) -> bool:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT 1 FROM accounts WHERE activation_key = ?", pg),
+            (key,),
+        )
+        return cur.fetchone() is not None
+
 
 def generate_activation_key() -> str:
-    """Generate a cryptographically random 18-digit numeric activation key."""
-    return "".join(secrets.choice("0123456789") for _ in range(18))
+    """Generate a unique 18-character key (upper, lower, digit, special).
+
+    NOTE: Do not call this inside an open `with _db_cursor()` block.
+    """
+    for _ in range(50):
+        key = _build_random_key()
+        if not _key_exists(key):
+            return key
+    raise RuntimeError("Could not generate a unique activation key.")
 
 
 def _get_database_url() -> str:
@@ -243,6 +284,12 @@ def init_db() -> None:
                 """
             )
 
+        # Database-level guarantee that no two accounts share an activation key
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_activation_key "
+            "ON accounts (activation_key)"
+        )
+
         cur.execute("SELECT COUNT(*) AS cnt FROM accounts WHERE role = 'admin'")
         row = cur.fetchone()
         admin_count = int(row["cnt"] if isinstance(row, dict) else row[0])
@@ -315,7 +362,10 @@ def authenticate_account(userid: str, activation_key: str) -> tuple[dict[str, An
         return None, "Please enter both User ID and Activation Key."
 
     account = get_account_by_userid(clean_id)
-    if not account or not secrets.compare_digest(account["activation_key"], clean_key):
+    # Encode to bytes so compare_digest works with any Unicode/special characters
+    if not account or not secrets.compare_digest(
+        account["activation_key"].encode("utf-8"), clean_key.encode("utf-8")
+    ):
         return None, "Invalid User ID or Activation Key."
 
     if not account["is_active"]:
@@ -371,7 +421,7 @@ def touch_account_last_seen(account_id: int) -> None:
 
 
 def create_account(*, name: str, email: str, userid: str, role: str) -> dict[str, Any]:
-    """Create an admin or user with an auto-generated 18-digit activation key."""
+    """Create an admin or user with an auto-generated unique 18-character activation key."""
     clean_name = (name or "").strip()
     clean_email = (email or "").strip()
     clean_userid = (userid or "").strip()
