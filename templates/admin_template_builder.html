@@ -539,9 +539,11 @@
 
       <div class="merge-bar" id="mergeBar">
         <span id="mergeCountText">Merge Mode: Click 2 or more text boxes on this page, then click Merge.</span>
-        <div style="display:flex;gap:6px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-sm" id="clearMergeBtn">Clear</button>
           <button type="button" class="btn btn-primary btn-sm" id="applyMergeBtn">Merge Selected into 1 Spot</button>
+          <button type="button" class="btn btn-warning btn-sm" id="applyInlineReflowBtn">Inline Reflow (Edit Part
+            Inside)</button>
         </div>
       </div>
 
@@ -573,6 +575,12 @@
               id="splitEndLbl">1</span></label>
           <input type="range" id="splitEndRange" min="1" max="1" value="1" style="width:100%;" />
         </div>
+      </div>
+      <div style="margin-bottom: 12px; font-size: 12px; color: #0f172a;">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;">
+          <input type="checkbox" id="splitInlineReflowChk" />
+          Inline Reflow (auto-shift surrounding text cleanly with no extra gap or overlap)
+        </label>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="btn btn-secondary" id="cancelSplitBtn">Cancel</button>
@@ -609,6 +617,7 @@
     let dragStart = null;
     let dragRectEl = null;
     let activeSplitSpan = null;
+    let activeInlineContext = null;
 
     const els = {
       countryNameInput: document.getElementById("countryNameInput"),
@@ -630,6 +639,7 @@
       splitEndRange: document.getElementById("splitEndRange"),
       splitStartLbl: document.getElementById("splitStartLbl"),
       splitEndLbl: document.getElementById("splitEndLbl"),
+      splitInlineReflowChk: document.getElementById("splitInlineReflowChk"),
     };
 
     function getClientId() {
@@ -1049,27 +1059,104 @@
       return fields.find((f) => f.id === selectedFieldId);
     }
 
-    // Split Modal logic for partial text like "Phone Number : 01707674244"
-    function openSplitModal(span) {
-      activeSplitSpan = span;
-      const txt = span.text || "";
+    function buildInlineContext(spansList) {
+      const sorted = [...spansList].sort((a, b) => {
+        const ay = a.bbox[1];
+        const by = b.bbox[1];
+        if (Math.abs(ay - by) > (a.fontsize || 10) * 0.6) return ay - by;
+        return a.bbox[0] - b.bbox[0];
+      });
+      const first = sorted[0];
+      const pageMeta = STRUCTURE.pages[currentPage] || { width: 595 };
+      const x0 = Math.min(...sorted.map((s) => s.bbox[0]));
+      const y0 = Math.min(...sorted.map((s) => s.bbox[1]));
+      const x1 = Math.max(...sorted.map((s) => s.bbox[2]));
+      const y1 = Math.max(...sorted.map((s) => s.bbox[3]));
+
+      const lines = [];
+      sorted.forEach((s) => {
+        const last = lines[lines.length - 1];
+        if (last && Math.abs(last[0].origin[1] - s.origin[1]) <= (s.fontsize || 10) * 0.6) {
+          last.push(s);
+        } else {
+          lines.push([s]);
+        }
+      });
+
+      let lineHeight = Number(((first.fontsize || 10) * 1.32).toFixed(2));
+      if (lines.length > 1) {
+        const diffs = [];
+        for (let i = 1; i < lines.length; i++) {
+          diffs.push(lines[i][0].origin[1] - lines[i - 1][0].origin[1]);
+        }
+        const avg = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+        if (avg > 4) lineHeight = Number(avg.toFixed(2));
+      }
+
+      let combinedText = "";
+      const charStyles = [];
+      sorted.forEach((sp, sIdx) => {
+        const st = {
+          fontsize: sp.fontsize,
+          color: sp.color,
+          pdf_font: sp.pdf_font || "",
+          pdf_raw_font: sp.pdf_raw_font || "",
+          pdf_flags: sp.pdf_flags || 0,
+          pdf_font_xref: sp.pdf_font_xref || null,
+          detected_style: sp.detected_style || "arial",
+        };
+        if (sIdx > 0) {
+          combinedText += " ";
+          charStyles.push(st);
+        }
+        const t = sp.text || "";
+        for (let k = 0; k < t.length; k++) {
+          combinedText += t[k];
+          charStyles.push(st);
+        }
+      });
+
+      const spanMaxWidth = x1 - first.origin[0];
+      const pageAvailWidth = Math.max(120, pageMeta.width - first.origin[0] - 32);
+      const maxWidth = sorted.length > 1 && lines.length > 1
+        ? Math.max(spanMaxWidth, first.max_width || 200)
+        : Math.max(spanMaxWidth, Math.min(pageAvailWidth, first.max_width || pageAvailWidth));
+
+      return {
+        spans: sorted,
+        text: combinedText,
+        charStyles,
+        bbox: [Number(x0.toFixed(2)), Number(y0.toFixed(2)), Number(x1.toFixed(2)), Number(y1.toFixed(2))],
+        redactRects: sorted.map((s) => s.redact || s.bbox),
+        origin: first.origin,
+        fontsize: first.fontsize,
+        color: first.color,
+        maxWidth: Number(maxWidth.toFixed(2)),
+        lineHeight,
+        forceInline: sorted.length > 1,
+      };
+    }
+
+    function openSplitModal(spanOrList) {
+      const list = Array.isArray(spanOrList) ? spanOrList : [spanOrList];
+      activeSplitSpan = list.length === 1 ? list[0] : null;
+      activeInlineContext = buildInlineContext(list);
+      const txt = activeInlineContext.text || "";
       const len = txt.length;
       els.splitStartRange.min = 0;
       els.splitStartRange.max = Math.max(0, len - 1);
       els.splitEndRange.min = 1;
       els.splitEndRange.max = len;
 
-      // Auto-guess after ":" or "-" if present
       let defStart = 0;
       const colonIdx = txt.lastIndexOf(":");
-      if (colonIdx !== -1 && colonIdx < len - 1) {
+      if (colonIdx !== -1 && colonIdx < len - 1 && list.length === 1) {
         defStart = colonIdx + 1;
         while (defStart < len && txt[defStart] === " ") defStart++;
       }
       els.splitStartRange.value = defStart;
       els.splitEndRange.value = len;
 
-      // Quick separator buttons
       els.splitQuickBtns.innerHTML = "";
       [":", "-", " "].forEach((sep) => {
         const idx = txt.indexOf(sep);
@@ -1079,7 +1166,8 @@
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "btn btn-secondary btn-sm";
-          btn.textContent = `After "${sep === " " ? "space" : sep}" → "${txt.slice(s)}"`;
+          const previewLabel = txt.slice(s, s + 24) + (txt.length - s > 24 ? "..." : "");
+          btn.textContent = `After "${sep === " " ? "space" : sep}" → "${previewLabel}"`;
           btn.addEventListener("click", () => {
             els.splitStartRange.value = s;
             els.splitEndRange.value = len;
@@ -1089,6 +1177,7 @@
         }
       });
 
+      els.splitInlineReflowChk.checked = activeInlineContext.forceInline || false;
       updateSplitPreview();
       els.splitModal.classList.add("open");
     }
@@ -1098,8 +1187,8 @@
     }
 
     function updateSplitPreview() {
-      if (!activeSplitSpan) return;
-      const txt = activeSplitSpan.text;
+      if (!activeInlineContext) return;
+      const txt = activeInlineContext.text;
       let s = parseInt(els.splitStartRange.value, 10);
       let e = parseInt(els.splitEndRange.value, 10);
       if (e <= s) {
@@ -1112,10 +1201,43 @@
       const before = escapeHtml(txt.slice(0, s));
       const mid = escapeHtml(txt.slice(s, e));
       const after = escapeHtml(txt.slice(e));
+      if (after.trim().length > 0 || activeInlineContext.forceInline) {
+        els.splitInlineReflowChk.checked = true;
+      }
       els.splitPreviewBox.innerHTML =
         `<span class="keep-part">${before}</span>` +
         `<span class="replace-part">${mid}</span>` +
         `<span class="keep-part">${after}</span>`;
+    }
+
+    function buildStyledStaticRuns(txt, charStyles, startIdx, endIdx) {
+      const runs = [];
+      for (let i = startIdx; i < endIdx; i++) {
+        const ch = txt[i];
+        const st = charStyles[i] || charStyles[0] || {};
+        const prev = runs[runs.length - 1];
+        const sameStyle =
+          prev &&
+          prev.pdf_font === st.pdf_font &&
+          prev.fontsize === st.fontsize &&
+          JSON.stringify(prev.color) === JSON.stringify(st.color);
+        if (sameStyle) {
+          prev.text += ch;
+        } else {
+          runs.push({
+            type: "static",
+            text: ch,
+            fontsize: st.fontsize,
+            color: st.color,
+            pdf_font: st.pdf_font,
+            pdf_raw_font: st.pdf_raw_font,
+            pdf_flags: st.pdf_flags,
+            pdf_font_xref: st.pdf_font_xref,
+            detected_style: st.detected_style,
+          });
+        }
+      }
+      return runs;
     }
 
     els.splitStartRange.addEventListener("input", updateSplitPreview);
@@ -1123,55 +1245,98 @@
     document.getElementById("cancelSplitBtn").addEventListener("click", () => {
       els.splitModal.classList.remove("open");
       activeSplitSpan = null;
+      activeInlineContext = null;
     });
 
     document.getElementById("confirmSplitBtn").addEventListener("click", () => {
-      if (!activeSplitSpan) return;
-      const sp = activeSplitSpan;
-      const txt = sp.text;
+      if (!activeInlineContext) return;
+      const ctx = activeInlineContext;
+      const txt = ctx.text;
       const s = parseInt(els.splitStartRange.value, 10);
       const e = Math.max(s + 1, parseInt(els.splitEndRange.value, 10));
       const subText = txt.slice(s, e);
-      const boxes = (sp.char_boxes || []).slice(s, e);
+      const useInlineReflow = els.splitInlineReflowChk.checked || ctx.forceInline;
+      const activeField = ensureActiveField();
 
-      let bbox, origin, redact, maxWidth;
-      if (boxes.length) {
-        const x0 = Math.min(...boxes.map((b) => b[0]));
-        const y0 = Math.min(...boxes.map((b) => b[1]));
-        const x1 = Math.max(...boxes.map((b) => b[2]));
-        const y1 = Math.max(...boxes.map((b) => b[3]));
-        bbox = [x0, y0, x1, y1];
-        origin = [boxes[0][4], boxes[0][5]];
-        redact = [Number(Math.max(0, x0 - 0.5).toFixed(2)), Number((y0 + 0.4).toFixed(2)), Number((x1 + 1.0).toFixed(2)), Number((y1 - 0.4).toFixed(2))];
-        maxWidth = Number(Math.max(40, (sp.origin[0] + (sp.max_width || 200)) - origin[0]).toFixed(2));
+      if (useInlineReflow) {
+        const fieldStyle = ctx.charStyles[s] || ctx.charStyles[0] || {};
+        const runs = [
+          ...buildStyledStaticRuns(txt, ctx.charStyles, 0, s),
+          {
+            type: "field",
+            fontsize: fieldStyle.fontsize,
+            color: fieldStyle.color,
+            pdf_font: fieldStyle.pdf_font,
+            pdf_raw_font: fieldStyle.pdf_raw_font,
+            pdf_flags: fieldStyle.pdf_flags,
+            pdf_font_xref: fieldStyle.pdf_font_xref,
+            detected_style: fieldStyle.detected_style,
+          },
+          ...buildStyledStaticRuns(txt, ctx.charStyles, e, txt.length),
+        ];
+
+        activeField.targets.push({
+          page: currentPage,
+          inline_reflow: true,
+          runs,
+          redact_rects: ctx.redactRects,
+          redact: ctx.bbox,
+          bbox: ctx.bbox,
+          origin: ctx.origin,
+          fontsize: fieldStyle.fontsize || ctx.fontsize,
+          color: fieldStyle.color || ctx.color,
+          pdf_font: fieldStyle.pdf_font || "",
+          pdf_raw_font: fieldStyle.pdf_raw_font || "",
+          pdf_flags: fieldStyle.pdf_flags || 0,
+          pdf_font_xref: fieldStyle.pdf_font_xref || null,
+          detected_style: fieldStyle.detected_style || "arial",
+          max_width: ctx.maxWidth,
+          line_height: ctx.lineHeight,
+          original_text: subText,
+        });
       } else {
-        bbox = sp.bbox;
-        origin = sp.origin;
-        redact = sp.redact;
-        maxWidth = sp.max_width;
+        const sp = activeSplitSpan;
+        const boxes = (sp && sp.char_boxes ? sp.char_boxes : []).slice(s, e);
+        let bbox, origin, redact, maxWidth;
+        if (boxes.length) {
+          const x0 = Math.min(...boxes.map((b) => b[0]));
+          const y0 = Math.min(...boxes.map((b) => b[1]));
+          const x1 = Math.max(...boxes.map((b) => b[2]));
+          const y1 = Math.max(...boxes.map((b) => b[3]));
+          bbox = [x0, y0, x1, y1];
+          origin = [boxes[0][4], boxes[0][5]];
+          redact = [Number(Math.max(0, x0 - 0.5).toFixed(2)), Number((y0 + 0.4).toFixed(2)), Number((x1 + 1.0).toFixed(2)), Number((y1 - 0.4).toFixed(2))];
+          maxWidth = Number(Math.max(40, (sp.origin[0] + (sp.max_width || 200)) - origin[0]).toFixed(2));
+        } else {
+          bbox = ctx.bbox;
+          origin = ctx.origin;
+          redact = ctx.bbox;
+          maxWidth = ctx.maxWidth;
+        }
+        activeField.targets.push({
+          page: currentPage,
+          redact,
+          bbox,
+          origin,
+          fontsize: sp.fontsize,
+          color: sp.color,
+          pdf_font: sp.pdf_font || "",
+          pdf_raw_font: sp.pdf_raw_font || "",
+          pdf_flags: sp.pdf_flags || 0,
+          pdf_font_xref: sp.pdf_font_xref || null,
+          detected_style: sp.detected_style || "arial",
+          max_width: maxWidth,
+          line_height: Number((sp.fontsize * 1.22).toFixed(2)),
+          original_text: subText,
+        });
       }
 
-      const activeField = ensureActiveField();
-      activeField.targets.push({
-        page: currentPage,
-        redact,
-        bbox,
-        origin,
-        fontsize: sp.fontsize,
-        color: sp.color,
-        pdf_font: sp.pdf_font || "",
-        pdf_raw_font: sp.pdf_raw_font || "",
-        pdf_flags: sp.pdf_flags || 0,
-        pdf_font_xref: sp.pdf_font_xref || null,
-        detected_style: sp.detected_style || "arial",
-        max_width: maxWidth,
-        line_height: Number((sp.fontsize * 1.22).toFixed(2)),
-        original_text: subText,
-      });
       syncRandomDefaults(activeField, subText);
-
       els.splitModal.classList.remove("open");
       activeSplitSpan = null;
+      activeInlineContext = null;
+      mergeSelection = [];
+      updateMergeBar();
       renderFields();
       renderOverlay();
     });
@@ -1293,6 +1458,11 @@
       updateMergeBar();
       renderFields();
       renderOverlay();
+    });
+
+    document.getElementById("applyInlineReflowBtn").addEventListener("click", () => {
+      if (!mergeSelection.length) return;
+      openSplitModal(mergeSelection);
     });
 
     // Draw box mode

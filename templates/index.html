@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -391,14 +392,11 @@
     }
   </style>
 </head>
-<body
-  style="visibility: hidden;"
-  data-is-custom="{{ 'true' if custom_template else 'false' }}"
+
+<body style="visibility: hidden;" data-is-custom="{{ 'true' if custom_template else 'false' }}"
   data-selected-country="{{ selected_country }}"
   data-country-label="{{ custom_template.country_name if custom_template else 'Business' }}"
-  data-total-pages="{{ page_count }}"
-  data-userid="{{ current_user.userid if current_user else '' }}"
->
+  data-total-pages="{{ page_count }}" data-userid="{{ current_user.userid if current_user else '' }}">
   <header class="topbar">
     <div>
       <h1>Business License PDF Editor</h1>
@@ -406,9 +404,9 @@
         Template:
         <span id="activeTemplateSubtitle">
           {% if custom_template %}
-            {{ custom_template.country_name }} — {{ custom_template.original_filename }}
+          {{ custom_template.country_name }} — {{ custom_template.original_filename }}
           {% else %}
-            {{ countries[selected_country].label }} — Aesthetic Finishes.pdf
+          {{ countries[selected_country].label }} — Aesthetic Finishes.pdf
           {% endif %}
         </span>
         (Exact original design preserved)
@@ -418,169 +416,185 @@
       <label for="countrySelect">Country</label>
       <select id="countrySelect" aria-label="Country template">
         {% for code, meta in countries.items() %}
-          <option value="{{ code }}" {{ 'selected' if code == selected_country else '' }}>{{ meta.label }}</option>
+        <option value="{{ code }}" {{ 'selected' if code==selected_country else '' }}>{{ meta.label }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="topbar-actions">
       <div class="active-users-pill" id="activeUsersPill" title="Active users currently on this editor">
         <span class="active-dot"></span>
-        <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's' }}</span>
+        <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's'
+          }}</span>
       </div>
       {% if current_user and current_user.role == 'admin' %}
-        <a href="{{ url_for('admin_dashboard') }}" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;">Admin Dashboard</a>
+      <a href="{{ url_for('admin_dashboard') }}" class="btn-secondary"
+        style="text-decoration:none;display:inline-flex;align-items:center;">Admin Dashboard</a>
       {% endif %}
       {% if not custom_template or (custom_template.fields | selectattr('section', 'equalto', 'random') | list) %}
-        <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize</button>
+      <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize</button>
       {% endif %}
-      <a href="{{ url_for('logout') }}" class="btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;">Logout ({{ current_user.userid if current_user else '' }})</a>
+      <a href="{{ url_for('logout') }}" class="btn-secondary"
+        style="text-decoration:none;display:inline-flex;align-items:center;">Logout ({{ current_user.userid if
+        current_user else '' }})</a>
     </div>
   </header>
 
   <main class="layout">
     <section class="card">
       {% if not custom_template %}
-        <div class="section-header">
-          <h2 class="section-title">Auto-Randomized Fields</h2>
-          <button type="button" class="btn-mini" id="randomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
-        </div>
+      <div class="section-header">
+        <h2 class="section-title">Auto-Randomized Fields</h2>
+        <button type="button" class="btn-mini" id="randomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
+      </div>
 
-        <div class="field">
-          <label for="licenseNumber">
-            License Number <span class="badge">Last 7 digits random</span>
-          </label>
-          <div class="input-row">
-            <input type="text" id="licenseNumber" value="{{ initial_license }}" />
-            <button type="button" class="btn-mini" id="randLicenseBtn">Random</button>
-          </div>
+      <div class="field">
+        <label for="licenseNumber">
+          License Number <span class="badge">Last 7 digits random</span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="licenseNumber" value="{{ initial_license }}" />
+          <button type="button" class="btn-mini" id="randLicenseBtn">Random</button>
         </div>
+      </div>
 
-        <div class="field">
-          <label for="taxRegistration">
-            Tax Registration Number <span class="badge">Last 5 digits random</span>
-          </label>
-          <div class="input-row">
-            <input type="text" id="taxRegistration" value="{{ initial_tax }}" />
-            <button type="button" class="btn-mini" id="randTaxBtn">Random</button>
-          </div>
+      <div class="field">
+        <label for="taxRegistration">
+          Tax Registration Number <span class="badge">Last 5 digits random</span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="taxRegistration" value="{{ initial_tax }}" />
+          <button type="button" class="btn-mini" id="randTaxBtn">Random</button>
         </div>
+      </div>
 
-        <div class="field">
-          <label for="managerName">
-            Manager Name <span class="badge">Random</span>
-          </label>
-          <div class="input-row">
-            <input type="text" id="managerName" value="{{ initial_manager }}" />
-            <button type="button" class="btn-mini" id="randManagerBtn">Random</button>
-          </div>
+      <div class="field">
+        <label for="managerName">
+          Manager Name <span class="badge">Random</span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="managerName" value="{{ initial_manager }}" />
+          <button type="button" class="btn-mini" id="randManagerBtn">Random</button>
         </div>
+      </div>
 
-        <div class="divider"></div>
+      <div class="divider"></div>
 
-        <div class="section-header">
-          <h2 class="section-title">Company Details (Auto-fills PDF)</h2>
-        </div>
+      <div class="section-header">
+        <h2 class="section-title">Company Details (Auto-fills PDF)</h2>
+      </div>
 
-        <div class="field">
-          <label for="companyName">Company Name</label>
-          <input type="text" id="companyName" placeholder="e.g. Horizon Tech Solutions" />
-        </div>
+      <div class="field">
+        <label for="companyName">Company Name</label>
+        <input type="text" id="companyName" placeholder="e.g. Horizon Tech Solutions" />
+      </div>
 
-        <div class="field">
-          <label for="companyType">Company Type <span class="badge">Also sets Activities</span></label>
-          <input type="text" id="companyType" placeholder="e.g. Professional services" />
-        </div>
+      <div class="field">
+        <label for="companyType">Company Type <span class="badge">Also sets Activities</span></label>
+        <input type="text" id="companyType" placeholder="e.g. Professional services" />
+      </div>
 
-        <div class="field">
-          <label for="address">Address (up to 4 lines recommended)</label>
-          <textarea id="address" placeholder="Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz&#10;Fourth (Al Qouz 4)&#10;Al Quoz&#10;Dubai, Emirate of Dubai, United Arab Emirates"></textarea>
-        </div>
+      <div class="field">
+        <label for="address">Address (up to 4 lines recommended)</label>
+        <textarea id="address"
+          placeholder="Office 206, HMW Office Building, opposite Belhasa Driving Center, Al Quoz&#10;Fourth (Al Qouz 4)&#10;Al Quoz&#10;Dubai, Emirate of Dubai, United Arab Emirates"></textarea>
+      </div>
 
-        <div class="field">
-          <label for="phoneNumber">Phone Number</label>
-          <input type="text" id="phoneNumber" placeholder="e.g. +97143230096" />
-        </div>
+      <div class="field">
+        <label for="phoneNumber">Phone Number</label>
+        <input type="text" id="phoneNumber" placeholder="e.g. +97143230096" />
+      </div>
 
-        <div class="actions-row">
-          <button type="button" class="btn-secondary" id="fillSampleBtn">Fill Sample</button>
-          <button type="button" class="btn-secondary" id="clearInputsBtn">Clear Inputs</button>
-        </div>
+      <div class="actions-row">
+        <button type="button" class="btn-secondary" id="fillSampleBtn">Fill Sample</button>
+        <button type="button" class="btn-secondary" id="clearInputsBtn">Clear Inputs</button>
+      </div>
       {% else %}
-        {% set random_fields = custom_template.fields | selectattr('section', 'equalto', 'random') | list %}
-        {% set main_fields = custom_template.fields | selectattr('section', 'equalto', 'main') | list %}
-        {% set more_fields = custom_template.fields | selectattr('section', 'equalto', 'more') | list %}
+      {% set random_fields = custom_template.fields | selectattr('section', 'equalto', 'random') | list %}
+      {% set main_fields = custom_template.fields | selectattr('section', 'equalto', 'main') | list %}
+      {% set more_fields = custom_template.fields | selectattr('section', 'equalto', 'more') | list %}
 
-        {% if not custom_template.fields %}
-          <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
-            No fields configured for this template yet.
-            {% if current_user and current_user.role == 'admin' %}
-              <a href="{{ url_for('admin_template_builder', template_id=custom_template.id) }}">Configure Fields</a>
-            {% endif %}
-          </p>
+      {% if not custom_template.fields %}
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+        No fields configured for this template yet.
+        {% if current_user and current_user.role == 'admin' %}
+        <a href="{{ url_for('admin_template_builder', template_id=custom_template.id) }}">Configure Fields</a>
         {% endif %}
+      </p>
+      {% endif %}
 
-        {% if random_fields %}
-          <div class="section-header">
-            <h2 class="section-title">Auto-Randomized Fields</h2>
-            <button type="button" class="btn-mini" id="customRandomizeAllBtn" style="padding: 5px 10px;">Randomize All</button>
-          </div>
-          {% for f in random_fields %}
-            <div class="field">
-              <label for="cf_{{ f.id }}">
-                {{ f.label }}
-                <span class="badge">
-                  {{ 'Random' if f.random_type == 'manager_name' else 'Last ' ~ (f.random_digits or 5) ~ ' digits random' }}
-                </span>
-              </label>
-              <div class="input-row">
-                <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="random" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" value="{{ custom_random_values.get(f.id, '') }}" />
-                <button type="button" class="btn-mini custom-rand-btn" data-field-id="{{ f.id }}">Random</button>
-              </div>
-            </div>
-          {% endfor %}
-          <div class="divider"></div>
-        {% endif %}
+      {% if random_fields %}
+      <div class="section-header">
+        <h2 class="section-title">Auto-Randomized Fields</h2>
+        <button type="button" class="btn-mini" id="customRandomizeAllBtn" style="padding: 5px 10px;">Randomize
+          All</button>
+      </div>
+      {% for f in random_fields %}
+      <div class="field">
+        <label for="cf_{{ f.id }}">
+          {{ f.label }}
+          <span class="badge">
+            {{ 'Random' if f.random_type == 'manager_name' else 'Last ' ~ (f.random_digits or 5) ~ ' digits random' }}
+          </span>
+        </label>
+        <div class="input-row">
+          <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}"
+            data-section="random" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}"
+            data-label="{{ f.label }}" value="{{ custom_random_values.get(f.id, '') }}" />
+          <button type="button" class="btn-mini custom-rand-btn" data-field-id="{{ f.id }}">Random</button>
+        </div>
+      </div>
+      {% endfor %}
+      <div class="divider"></div>
+      {% endif %}
 
-        {% if main_fields %}
-          <div class="section-header">
-            <h2 class="section-title">{{ custom_template.country_name }} Details (Auto-fills PDF)</h2>
-          </div>
-          {% for f in main_fields %}
-            <div class="field">
-              <label for="cf_{{ f.id }}">{{ f.label }}</label>
-              {% if f.input_type == 'multiline' %}
-                <textarea id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="main" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" placeholder="Enter {{ f.label }}"></textarea>
-              {% else %}
-                <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="main" data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" placeholder="Enter {{ f.label }}" />
-              {% endif %}
-            </div>
-          {% endfor %}
-          <div class="actions-row">
-            <button type="button" class="btn-secondary" id="clearCustomMainBtn">Clear Inputs</button>
-          </div>
+      {% if main_fields %}
+      <div class="section-header">
+        <h2 class="section-title">{{ custom_template.country_name }} Details (Auto-fills PDF)</h2>
+      </div>
+      {% for f in main_fields %}
+      <div class="field">
+        <label for="cf_{{ f.id }}">{{ f.label }}</label>
+        {% if f.input_type == 'multiline' %}
+        <textarea id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="main"
+          data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}"
+          placeholder="Enter {{ f.label }}"></textarea>
+        {% else %}
+        <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="main"
+          data-is-more="0" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}"
+          placeholder="Enter {{ f.label }}" />
         {% endif %}
+      </div>
+      {% endfor %}
+      <div class="actions-row">
+        <button type="button" class="btn-secondary" id="clearCustomMainBtn">Clear Inputs</button>
+      </div>
+      {% endif %}
 
-        {% if more_fields %}
-          <button type="button" class="more-toggle-btn" id="toggleMoreBtn">
-            <span>More ({{ more_fields | length }})</span>
-            <span id="moreChevron">&#9662;</span>
-          </button>
-          <div class="more-drawer" id="moreDrawer">
-            <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">
-              Values entered here stay saved automatically until you change them.
-            </div>
-            {% for f in more_fields %}
-              <div class="field">
-                <label for="cf_{{ f.id }}">{{ f.label }} <span class="badge">Saved</span></label>
-                {% if f.input_type == 'multiline' %}
-                  <textarea id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="more" data-is-more="1" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" placeholder="Enter {{ f.label }}">{{ more_values.get(f.id, '') }}</textarea>
-                {% else %}
-                  <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="more" data-is-more="1" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}" value="{{ more_values.get(f.id, '') }}" placeholder="Enter {{ f.label }}" />
-                {% endif %}
-              </div>
-            {% endfor %}
-          </div>
-        {% endif %}
+      {% if more_fields %}
+      <button type="button" class="more-toggle-btn" id="toggleMoreBtn">
+        <span>More ({{ more_fields | length }})</span>
+        <span id="moreChevron">&#9662;</span>
+      </button>
+      <div class="more-drawer" id="moreDrawer">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">
+          Values entered here stay saved automatically until you change them.
+        </div>
+        {% for f in more_fields %}
+        <div class="field">
+          <label for="cf_{{ f.id }}">{{ f.label }} <span class="badge">Saved</span></label>
+          {% if f.input_type == 'multiline' %}
+          <textarea id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}" data-section="more"
+            data-is-more="1" data-is-filename="{{ '1' if f.is_filename else '0' }}" data-label="{{ f.label }}"
+            placeholder="Enter {{ f.label }}">{{ more_values.get(f.id, '') }}</textarea>
+          {% else %}
+          <input type="text" id="cf_{{ f.id }}" class="custom-field-input" data-field-id="{{ f.id }}"
+            data-section="more" data-is-more="1" data-is-filename="{{ '1' if f.is_filename else '0' }}"
+            data-label="{{ f.label }}" value="{{ more_values.get(f.id, '') }}" placeholder="Enter {{ f.label }}" />
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
       {% endif %}
 
       <button type="button" class="btn-primary" id="downloadBtn">
@@ -593,7 +607,8 @@
       <div class="preview-toolbar">
         <div class="page-tabs">
           {% for p in range(page_count) %}
-            <button type="button" class="page-tab {{ 'active' if p == 0 else '' }}" data-page="{{ p }}">Page {{ p + 1 }}</button>
+          <button type="button" class="page-tab {{ 'active' if p == 0 else '' }}" data-page="{{ p }}">Page {{ p + 1
+            }}</button>
           {% endfor %}
         </div>
         <span class="status-pill" id="previewStatus">Live preview ready</span>
@@ -852,7 +867,7 @@
         const vals = getCustomMoreValues();
         try {
           localStorage.setItem(storageKey, JSON.stringify(vals));
-        } catch (_) {}
+        } catch (_) { }
         clearTimeout(moreSaveTimer);
         moreSaveTimer = setTimeout(async () => {
           try {
@@ -865,7 +880,7 @@
               body: JSON.stringify({ country: SELECTED_COUNTRY, values: vals }),
             });
             await handleUnauthorized(res);
-          } catch (_) {}
+          } catch (_) { }
         }, 250);
       }
 
@@ -880,7 +895,7 @@
           }
         });
         if (hydrated) saveMoreValues();
-      } catch (_) {}
+      } catch (_) { }
 
       async function randomizeCustomFields(onlyFieldId) {
         try {
@@ -898,7 +913,7 @@
           });
           updateFilenameHint();
           refreshPreview();
-        } catch (_) {}
+        } catch (_) { }
       }
 
       const customRandAllBtn = document.getElementById("customRandomizeAllBtn");
@@ -1013,4 +1028,5 @@
     })();
   </script>
 </body>
+
 </html>

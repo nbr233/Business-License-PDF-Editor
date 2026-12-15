@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -335,6 +336,7 @@
     }
   </style>
 </head>
+
 <body style="visibility: hidden;">
   <header class="topbar">
     <div>
@@ -347,7 +349,8 @@
     <div class="topbar-actions">
       <div class="active-users-pill" id="activeUsersPill">
         <span class="active-dot"></span>
-        <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's' }}</span>
+        <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's'
+          }}</span>
       </div>
       <a href="#addTemplateSection" class="btn btn-secondary">Add Template</a>
       <a href="{{ url_for('index') }}" class="btn btn-secondary">Open PDF Editor</a>
@@ -357,21 +360,22 @@
 
   <main class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        <div class="flash {{ category }}">{{ message }}</div>
-      {% endfor %}
+    {% for category, message in messages %}
+    <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
     {% endwith %}
 
     {% if created_account %}
-      <div class="created-banner">
-        <div>
-          <strong>{{ created_account.role | title }} Ready:</strong>
-          {{ created_account.name }} ({{ created_account.email }}) —
-          User ID: <code>{{ created_account.userid }}</code>
-          18-Digit Key: <code id="newKeyCode">{{ created_account.activation_key }}</code>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="copyText('{{ created_account.activation_key }}', this)">Copy Key</button>
+    <div class="created-banner">
+      <div>
+        <strong>{{ created_account.role | title }} Ready:</strong>
+        {{ created_account.name }} ({{ created_account.email }}) —
+        User ID: <code>{{ created_account.userid }}</code>
+        18-Digit Key: <code id="newKeyCode">{{ created_account.activation_key }}</code>
       </div>
+      <button type="button" class="btn btn-secondary btn-sm"
+        onclick="copyText('{{ created_account.activation_key }}', this)">Copy Key</button>
+    </div>
     {% endif %}
 
     <section class="grid-2">
@@ -421,11 +425,13 @@
     <section class="grid-2" id="addTemplateSection">
       <div class="card">
         <h2>Add Template (Upload Country PDF)</h2>
-        <p class="desc">Upload any PDF template and assign a Country name. The country will automatically appear in the user navbar dropdown.</p>
+        <p class="desc">Upload any PDF template and assign a Country name. The country will automatically appear in the
+          user navbar dropdown.</p>
         <form method="POST" action="{{ url_for('admin_upload_template') }}" enctype="multipart/form-data">
           <div class="field">
             <label for="templateCountry">Country Name</label>
-            <input type="text" id="templateCountry" name="country_name" placeholder="e.g. UK, USA, Qatar, Singapore" required />
+            <input type="text" id="templateCountry" name="country_name" placeholder="e.g. UK, USA, Qatar, Singapore"
+              required />
           </div>
           <div class="field">
             <label for="templatePdfFile">Template PDF File</label>
@@ -458,20 +464,22 @@
                 </td>
               </tr>
               {% for tmpl in custom_templates %}
-                <tr>
-                  <td><strong>{{ tmpl.country_name }}</strong></td>
-                  <td><code>{{ tmpl.original_filename }}</code></td>
-                  <td>{{ tmpl.fields | length }}</td>
-                  <td>
-                    <div class="row-actions">
-                      <a href="{{ url_for('admin_template_builder', template_id=tmpl.id) }}" class="btn btn-secondary btn-sm">Configure Fields</a>
-                      <a href="{{ url_for('index', country=tmpl.slug) }}" class="btn btn-secondary btn-sm">Open</a>
-                      <form method="POST" action="{{ url_for('admin_delete_template', template_id=tmpl.id) }}" onsubmit="return confirm('Delete template {{ tmpl.country_name }}?');">
-                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                      </form>
-                    </div>
-                  </td>
-                </tr>
+              <tr>
+                <td><strong>{{ tmpl.country_name }}</strong></td>
+                <td><code>{{ tmpl.original_filename }}</code></td>
+                <td>{{ tmpl.fields | length }}</td>
+                <td>
+                  <div class="row-actions">
+                    <a href="{{ url_for('admin_template_builder', template_id=tmpl.id) }}"
+                      class="btn btn-secondary btn-sm">Configure Fields</a>
+                    <a href="{{ url_for('index', country=tmpl.slug) }}" class="btn btn-secondary btn-sm">Open</a>
+                    <form method="POST" action="{{ url_for('admin_delete_template', template_id=tmpl.id) }}"
+                      onsubmit="return confirm('Delete template {{ tmpl.country_name }}?');">
+                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
               {% endfor %}
             </tbody>
           </table>
@@ -482,7 +490,8 @@
     <section class="grid-2" id="customFontsSection">
       <div class="card">
         <h2>Upload Custom Font (.ttf / .otf)</h2>
-        <p class="desc">Optional: if an uploaded PDF uses a rare font that is subsetted, upload its .ttf/.otf file once for a 100% exact match.</p>
+        <p class="desc">Optional: if an uploaded PDF uses a rare font that is subsetted, upload its .ttf/.otf file once
+          for a 100% exact match.</p>
         <form method="POST" action="{{ url_for('admin_upload_font') }}" enctype="multipart/form-data">
           <div class="field">
             <label for="customFontName">Font Name (e.g. Arial, Montserrat, Gotham)</label>
@@ -510,20 +519,21 @@
             </thead>
             <tbody>
               {% if not custom_fonts %}
-                <tr>
-                  <td colspan="3" style="color:var(--muted);">No custom fonts uploaded yet.</td>
-                </tr>
+              <tr>
+                <td colspan="3" style="color:var(--muted);">No custom fonts uploaded yet.</td>
+              </tr>
               {% endif %}
               {% for cf in custom_fonts %}
-                <tr>
-                  <td><strong>{{ cf.name }}</strong></td>
-                  <td><code>{{ cf.original_filename }}</code></td>
-                  <td>
-                    <form method="POST" action="{{ url_for('admin_delete_font', font_id=cf.id) }}" onsubmit="return confirm('Delete font {{ cf.name }}?');">
-                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                    </form>
-                  </td>
-                </tr>
+              <tr>
+                <td><strong>{{ cf.name }}</strong></td>
+                <td><code>{{ cf.original_filename }}</code></td>
+                <td>
+                  <form method="POST" action="{{ url_for('admin_delete_font', font_id=cf.id) }}"
+                    onsubmit="return confirm('Delete font {{ cf.name }}?');">
+                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  </form>
+                </td>
+              </tr>
               {% endfor %}
             </tbody>
           </table>
@@ -549,58 +559,60 @@
           </thead>
           <tbody>
             {% for acc in accounts %}
-              <tr>
-                <td><strong>{{ acc.name }}</strong></td>
-                <td>{{ acc.email }}</td>
-                <td><code>{{ acc.userid }}</code></td>
-                <td>
-                  <span class="badge {{ 'badge-admin' if acc.role == 'admin' else 'badge-user' }}">
-                    {{ acc.role | upper }}
-                  </span>
-                </td>
-                <td>
-                  <div class="key-cell">
-                    <span class="key-code">{{ acc.activation_key }}</span>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="copyText('{{ acc.activation_key }}', this)">Copy</button>
-                  </div>
-                </td>
-                <td>
-                  <span class="badge {{ 'badge-active' if acc.is_active else 'badge-blocked' }}">
-                    {{ "Active" if acc.is_active else "Blocked" }}
-                  </span>
-                </td>
-                <td>
-                  {% if acc.is_online %}
-                    <span class="badge badge-online">Online</span>
-                  {% elif acc.active_session_token %}
-                    <span class="badge badge-user">Signed In</span>
-                  {% else %}
-                    <span style="color: var(--muted);">Offline</span>
+            <tr>
+              <td><strong>{{ acc.name }}</strong></td>
+              <td>{{ acc.email }}</td>
+              <td><code>{{ acc.userid }}</code></td>
+              <td>
+                <span class="badge {{ 'badge-admin' if acc.role == 'admin' else 'badge-user' }}">
+                  {{ acc.role | upper }}
+                </span>
+              </td>
+              <td>
+                <div class="key-cell">
+                  <span class="key-code">{{ acc.activation_key }}</span>
+                  <button type="button" class="btn btn-secondary btn-sm"
+                    onclick="copyText('{{ acc.activation_key }}', this)">Copy</button>
+                </div>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-active' if acc.is_active else 'badge-blocked' }}">
+                  {{ "Active" if acc.is_active else "Blocked" }}
+                </span>
+              </td>
+              <td>
+                {% if acc.is_online %}
+                <span class="badge badge-online">Online</span>
+                {% elif acc.active_session_token %}
+                <span class="badge badge-user">Signed In</span>
+                {% else %}
+                <span style="color: var(--muted);">Offline</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="row-actions">
+                  <form method="POST" action="{{ url_for('admin_regenerate_key', account_id=acc.id) }}">
+                    <button type="submit" class="btn btn-secondary btn-sm">New Key</button>
+                  </form>
+                  {% if acc.id != current_user.id %}
+                  <form method="POST" action="{{ url_for('admin_toggle_account', account_id=acc.id) }}">
+                    <button type="submit" class="btn btn-secondary btn-sm">
+                      {{ "Block" if acc.is_active else "Unblock" }}
+                    </button>
+                  </form>
+                  {% if acc.active_session_token %}
+                  <form method="POST" action="{{ url_for('admin_kick_account', account_id=acc.id) }}">
+                    <button type="submit" class="btn btn-secondary btn-sm">Kick</button>
+                  </form>
                   {% endif %}
-                </td>
-                <td>
-                  <div class="row-actions">
-                    <form method="POST" action="{{ url_for('admin_regenerate_key', account_id=acc.id) }}">
-                      <button type="submit" class="btn btn-secondary btn-sm">New Key</button>
-                    </form>
-                    {% if acc.id != current_user.id %}
-                      <form method="POST" action="{{ url_for('admin_toggle_account', account_id=acc.id) }}">
-                        <button type="submit" class="btn btn-secondary btn-sm">
-                          {{ "Block" if acc.is_active else "Unblock" }}
-                        </button>
-                      </form>
-                      {% if acc.active_session_token %}
-                        <form method="POST" action="{{ url_for('admin_kick_account', account_id=acc.id) }}">
-                          <button type="submit" class="btn btn-secondary btn-sm">Kick</button>
-                        </form>
-                      {% endif %}
-                      <form method="POST" action="{{ url_for('admin_delete_account', account_id=acc.id) }}" onsubmit="return confirm('Delete {{ acc.userid }}?');">
-                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                      </form>
-                    {% endif %}
-                  </div>
-                </td>
-              </tr>
+                  <form method="POST" action="{{ url_for('admin_delete_account', account_id=acc.id) }}"
+                    onsubmit="return confirm('Delete {{ acc.userid }}?');">
+                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
@@ -680,4 +692,5 @@
     })();
   </script>
 </body>
+
 </html>

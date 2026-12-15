@@ -761,6 +761,150 @@ def _try_uploaded_custom_font(
     return pair
 
 
+def _resolve_target_font(
+    *,
+    doc: pymupdf.Document,
+    page: pymupdf.Page,
+    style_key: str,
+    target: dict,
+    sample_text: str,
+    uploaded_fonts: list[dict],
+    font_cache: dict[str, tuple[str, pymupdf.Font]],
+) -> tuple[str, pymupdf.Font]:
+    """Resolve font for a field target or inline run (embedded -> uploaded -> auto-match)."""
+    key = (style_key or "auto").strip()
+    resolved: tuple[str, pymupdf.Font] | None = None
+
+    if key.startswith("uploaded:"):
+        try:
+            cf_id = int(key.split(":", 1)[1])
+            resolved = _try_uploaded_custom_font(
+                page, uploaded_fonts, explicit_id=cf_id, cache=font_cache
+            )
+        except ValueError:
+            resolved = None
+    elif key == "auto":
+        resolved = _try_embedded_pdf_font(doc, page, target, sample_text, font_cache)
+        if resolved is None:
+            resolved = _try_uploaded_custom_font(
+                page,
+                uploaded_fonts,
+                pdf_font_name=str(target.get("pdf_font") or ""),
+                cache=font_cache,
+            )
+        if resolved is None:
+            matched_key = target.get("detected_style") or auto_match_font_style(
+                str(target.get("pdf_font") or ""),
+                int(target.get("pdf_flags") or 0),
+            )
+            resolved = _resolve_page_font(page, matched_key, font_cache)
+
+    if resolved is None:
+        resolved = _resolve_page_font(page, key if key != "auto" else "arial", font_cache)
+    return resolved
+
+
+def _draw_inline_reflow_target(
+    *,
+    doc: pymupdf.Document,
+    page: pymupdf.Page,
+    field: dict,
+    target: dict,
+    val: str,
+    style_override: str,
+    uploaded_fonts: list[dict],
+    font_cache: dict[str, tuple[str, pymupdf.Font]],
+) -> None:
+    """Render an inline-reflow paragraph where surrounding static text shifts smoothly."""
+    runs = target.get("runs") or []
+    if not runs:
+        return
+
+    origin = target.get("origin") or [50.0, 100.0]
+    ox, oy = float(origin[0]), float(origin[1])
+    base_fs = float(target.get("fontsize", 10.0))
+    max_width = max(40.0, float(target.get("max_width") or (page.rect.width - ox - 36.0)))
+    line_height = float(target.get("line_height") or round(base_fs * 1.32, 2))
+
+    # Build word/space tokens carrying per-run font styling
+    tokens: list[dict] = []
+    for run in runs:
+        rtype = run.get("type") or "static"
+        if rtype == "field":
+            rtext = val
+            if not rtext:
+                continue
+            r_style = style_override
+        else:
+            # Collapse PDF line-break whitespace so surrounding static text reflows naturally
+            rtext = re.sub(r"[ \t\r\n]+", " ", str(run.get("text") or ""))
+            if not rtext:
+                continue
+            r_style = "auto"
+
+        fname, mfont = _resolve_target_font(
+            doc=doc,
+            page=page,
+            style_key=r_style,
+            target=run,
+            sample_text=rtext,
+            uploaded_fonts=uploaded_fonts,
+            font_cache=font_cache,
+        )
+        fs = float(run.get("fontsize") or base_fs)
+        col = tuple(float(c) for c in (run.get("color") or [0.0, 0.0, 0.0]))
+        for part in re.findall(r"\S+|\s+", rtext):
+            tokens.append(
+                {
+                    "text": part,
+                    "is_space": part.isspace(),
+                    "fontname": fname,
+                    "mfont": mfont,
+                    "fontsize": fs,
+                    "color": col,
+                }
+            )
+
+    cur_x = ox
+    cur_y = oy
+    prev_was_space = True  # Suppress leading whitespace at start of line
+
+    for tok in tokens:
+        if tok["is_space"]:
+            if "\n" in tok["text"]:
+                cur_x = ox
+                cur_y += line_height
+                prev_was_space = True
+                continue
+            if prev_was_space:
+                continue
+            sp_w = tok["mfont"].text_length(" ", fontsize=tok["fontsize"])
+            if cur_x + sp_w <= ox + max_width:
+                cur_x += sp_w
+                prev_was_space = True
+            else:
+                cur_x = ox
+                cur_y += line_height
+                prev_was_space = True
+            continue
+
+        word = tok["text"]
+        word_w = tok["mfont"].text_length(word, fontsize=tok["fontsize"])
+        if cur_x > ox and cur_x + word_w > ox + max_width:
+            cur_x = ox
+            cur_y += line_height
+
+        page.insert_text(
+            (cur_x, cur_y),
+            word,
+            fontname=tok["fontname"],
+            fontsize=tok["fontsize"],
+            color=tok["color"],
+        )
+        cur_x += word_w
+        prev_was_space = False
+
+
 def build_custom_template_pdf_bytes(
     *,
     pdf_bytes: bytes,
@@ -804,41 +948,33 @@ def build_custom_template_pdf_bytes(
             for field, target in pairs:
                 fid = str(field.get("id") or "")
                 val = (values.get(fid) or "").strip()
+                style_key = str(fonts_map.get(fid) or field.get("font_style") or "auto").strip()
+
+                if target.get("inline_reflow") and target.get("runs"):
+                    _draw_inline_reflow_target(
+                        doc=doc,
+                        page=page,
+                        field=field,
+                        target=target,
+                        val=val,
+                        style_override=style_key,
+                        uploaded_fonts=uploaded_fonts,
+                        font_cache=font_cache,
+                    )
+                    continue
+
                 if not val:
                     continue
 
-                style_key = str(fonts_map.get(fid) or field.get("font_style") or "auto").strip()
-                resolved: tuple[str, pymupdf.Font] | None = None
-                if style_key.startswith("uploaded:"):
-                    try:
-                        cf_id = int(style_key.split(":", 1)[1])
-                        resolved = _try_uploaded_custom_font(
-                            page, uploaded_fonts, explicit_id=cf_id, cache=font_cache
-                        )
-                    except ValueError:
-                        resolved = None
-                elif style_key == "auto":
-                    # 1) Exact unsubsetted embedded PDF font if full glyph coverage exists
-                    resolved = _try_embedded_pdf_font(doc, page, target, val, font_cache)
-                    # 2) Admin-uploaded matching TTF/OTF font
-                    if resolved is None:
-                        resolved = _try_uploaded_custom_font(
-                            page,
-                            uploaded_fonts,
-                            pdf_font_name=str(target.get("pdf_font") or ""),
-                            cache=font_cache,
-                        )
-                    # 3) Auto-match font family + bold/italic/serif/mono flags
-                    if resolved is None:
-                        matched_key = target.get("detected_style") or auto_match_font_style(
-                            str(target.get("pdf_font") or ""),
-                            int(target.get("pdf_flags") or 0),
-                        )
-                        resolved = _resolve_page_font(page, matched_key, font_cache)
-
-                if resolved is None:
-                    resolved = _resolve_page_font(page, style_key if style_key != "auto" else "arial", font_cache)
-                fontname, measure_font = resolved
+                fontname, measure_font = _resolve_target_font(
+                    doc=doc,
+                    page=page,
+                    style_key=style_key,
+                    target=target,
+                    sample_text=val,
+                    uploaded_fonts=uploaded_fonts,
+                    font_cache=font_cache,
+                )
 
                 origin = target.get("origin")
                 bbox = target.get("redact") or target.get("bbox") or [50, 50, 200, 62]
