@@ -335,7 +335,7 @@
     }
   </style>
 </head>
-<body>
+<body style="visibility: hidden;">
   <header class="topbar">
     <div>
       <h1>Admin Control Dashboard</h1>
@@ -521,19 +521,25 @@
       try {
         const res = await fetch("/api/heartbeat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Tab-Id": getClientId(),
+          },
           body: JSON.stringify({ client_id: getClientId() }),
         });
         if (res.status === 401) {
           const data = await res.json().catch(() => ({}));
-          window.location.href = data.redirect || "/login";
-          return;
+          window.location.replace(data.redirect || "/login");
+          return false;
         }
-        if (!res.ok) return;
+        if (!res.ok) return false;
         const data = await res.json();
         const n = Math.max(1, Number(data.active_users) || 1);
         activeUsersText.textContent = n + (n === 1 ? " Active User" : " Active Users");
-      } catch (_) {}
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
 
     window.addEventListener("pagehide", () => {
@@ -546,8 +552,18 @@
       }
     });
 
-    sendHeartbeat();
-    setInterval(sendHeartbeat, 15000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        sendHeartbeat();
+      }
+    });
+
+    (async function initAdminPage() {
+      const ok = await sendHeartbeat();
+      if (!ok) return;
+      document.body.style.visibility = "visible";
+      setInterval(sendHeartbeat, 3000);
+    })();
   </script>
 </body>
 </html>

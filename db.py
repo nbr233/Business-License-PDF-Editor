@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover
 
 BASE_DIR = Path(__file__).resolve().parent
 LOCAL_SQLITE_PATH = BASE_DIR / "local_dev.db"
-ACTIVE_TTL_SECONDS = 45
+ACTIVE_TTL_SECONDS = 15
 _DB_LOCK = Lock()
 
 
@@ -89,10 +89,14 @@ def init_db() -> None:
                     activation_key TEXT NOT NULL,
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     active_session_token TEXT,
+                    active_tab_id TEXT,
                     last_seen DOUBLE PRECISION,
                     created_at DOUBLE PRECISION NOT NULL
                 )
                 """
+            )
+            cur.execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS active_tab_id TEXT"
             )
             cur.execute(
                 """
@@ -115,11 +119,16 @@ def init_db() -> None:
                     activation_key TEXT NOT NULL,
                     is_active INTEGER NOT NULL DEFAULT 1,
                     active_session_token TEXT,
+                    active_tab_id TEXT,
                     last_seen REAL,
                     created_at REAL NOT NULL
                 )
                 """
             )
+            cur.execute("PRAGMA table_info(accounts)")
+            cols = {r[1] for r in cur.fetchall()}
+            if "active_tab_id" not in cols:
+                cur.execute("ALTER TABLE accounts ADD COLUMN active_tab_id TEXT")
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS active_users (
@@ -211,28 +220,30 @@ def authenticate_account(userid: str, activation_key: str) -> tuple[dict[str, An
     return account, None
 
 
-def start_user_session(account_id: int) -> str:
-    """Issue a new single-device session token for the account, invalidating prior sessions."""
+def start_user_session(account_id: int, tab_id: str | None = None) -> str:
+    """Issue a new single-device/single-tab session token, invalidating prior sessions."""
     token = secrets.token_urlsafe(32)
+    clean_tab = (tab_id or "").strip()[:128] or None
     now = time.time()
     with _db_cursor() as (cur, pg):
         cur.execute(
             _normalize_sql(
-                "UPDATE accounts SET active_session_token = ?, last_seen = ? WHERE id = ?",
+                "UPDATE accounts SET active_session_token = ?, active_tab_id = ?, last_seen = ? WHERE id = ?",
                 pg,
             ),
-            (token, now, account_id),
+            (token, clean_tab, now, account_id),
         )
     return token
 
 
 def clear_account_session(account_id: int, expected_token: str | None = None) -> None:
-    """Clear active_session_token (optionally only if it matches expected_token)."""
+    """Clear active_session_token and active_tab_id."""
     with _db_cursor() as (cur, pg):
         if expected_token is not None:
             cur.execute(
                 _normalize_sql(
-                    "UPDATE accounts SET active_session_token = NULL WHERE id = ? AND active_session_token = ?",
+                    "UPDATE accounts SET active_session_token = NULL, active_tab_id = NULL "
+                    "WHERE id = ? AND active_session_token = ?",
                     pg,
                 ),
                 (account_id, expected_token),
@@ -240,7 +251,7 @@ def clear_account_session(account_id: int, expected_token: str | None = None) ->
         else:
             cur.execute(
                 _normalize_sql(
-                    "UPDATE accounts SET active_session_token = NULL WHERE id = ?",
+                    "UPDATE accounts SET active_session_token = NULL, active_tab_id = NULL WHERE id = ?",
                     pg,
                 ),
                 (account_id,),
@@ -305,7 +316,7 @@ def regenerate_account_key(account_id: int) -> str:
     with _db_cursor() as (cur, pg):
         cur.execute(
             _normalize_sql(
-                "UPDATE accounts SET activation_key = ?, active_session_token = NULL WHERE id = ?",
+                "UPDATE accounts SET activation_key = ?, active_session_token = NULL, active_tab_id = NULL WHERE id = ?",
                 pg,
             ),
             (new_key, account_id),
@@ -327,7 +338,7 @@ def toggle_account_active(account_id: int) -> bool:
         else:
             cur.execute(
                 _normalize_sql(
-                    "UPDATE accounts SET is_active = ?, active_session_token = NULL WHERE id = ?",
+                    "UPDATE accounts SET is_active = ?, active_session_token = NULL, active_tab_id = NULL WHERE id = ?",
                     pg,
                 ),
                 (False if pg else 0, account_id),

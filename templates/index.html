@@ -325,7 +325,7 @@
     }
   </style>
 </head>
-<body>
+<body style="visibility: hidden;">
   <header class="topbar">
     <div>
       <h1>Business License PDF Editor</h1>
@@ -482,7 +482,7 @@
     async function handleUnauthorized(res) {
       if (res.status === 401) {
         const data = await res.json().catch(() => ({}));
-        window.location.href = data.redirect || "/login";
+        window.location.replace(data.redirect || "/login");
         return true;
       }
       return false;
@@ -498,7 +498,10 @@
       try {
         const res = await fetch(`/api/preview?page=${currentPage}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Tab-Id": getClientId(),
+          },
           body: JSON.stringify(getPayload()),
           signal: activeController.signal,
         });
@@ -524,7 +527,9 @@
     }
 
     async function randomizeFields(which) {
-      const res = await fetch("/api/randomize");
+      const res = await fetch("/api/randomize", {
+        headers: { "X-Tab-Id": getClientId() },
+      });
       if (await handleUnauthorized(res)) return;
       const data = await res.json();
       if (which === "all" || which === "license") {
@@ -545,7 +550,10 @@
       try {
         const res = await fetch("/api/download", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Tab-Id": getClientId(),
+          },
           body: JSON.stringify(getPayload()),
         });
         if (await handleUnauthorized(res)) return;
@@ -635,14 +643,20 @@
       try {
         const res = await fetch("/api/heartbeat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Tab-Id": getClientId(),
+          },
           body: JSON.stringify({ client_id: getClientId() }),
         });
-        if (await handleUnauthorized(res)) return;
-        if (!res.ok) return;
+        if (await handleUnauthorized(res)) return false;
+        if (!res.ok) return false;
         const data = await res.json();
         renderActiveUsers(data.active_users);
-      } catch (_) {}
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
 
     window.addEventListener("pagehide", () => {
@@ -661,11 +675,14 @@
       }
     });
 
-    sendHeartbeat();
-    setInterval(sendHeartbeat, 15000);
-
-    updateFilenameHint();
-    refreshPreview();
+    (async function initPage() {
+      const ok = await sendHeartbeat();
+      if (!ok) return;
+      document.body.style.visibility = "visible";
+      updateFilenameHint();
+      refreshPreview();
+      setInterval(sendHeartbeat, 3000);
+    })();
   </script>
 </body>
 </html>

@@ -71,8 +71,17 @@ def _is_api_request() -> bool:
     return request.path.startswith("/api/") or request.is_json
 
 
+def _get_request_tab_id() -> str:
+    tab_id = (request.headers.get("X-Tab-Id") or "").strip()
+    if not tab_id and request.is_json:
+        data = request.get_json(silent=True)
+        if isinstance(data, dict):
+            tab_id = (data.get("client_id") or "").strip()
+    return tab_id[:128]
+
+
 def _validate_current_session() -> tuple[dict[str, Any] | None, str | None]:
-    """Verify the Flask session against DB and enforce single-device login for users."""
+    """Verify the Flask session against DB and enforce single-device/single-tab login."""
     account_id = session.get("account_id")
     if not account_id:
         return None, None
@@ -82,12 +91,16 @@ def _validate_current_session() -> tuple[dict[str, Any] | None, str | None]:
         session.clear()
         return None, "account_disabled"
 
-    # Single-device / single-browser enforcement for regular users
-    if account["role"] == "user":
-        token = session.get("session_token")
-        if not token or token != account.get("active_session_token"):
-            session.clear()
-            return None, "other_device"
+    token = session.get("session_token")
+    if not token or token != account.get("active_session_token"):
+        session.clear()
+        return None, "other_device"
+
+    # Enforce per-tab ownership on API calls without clearing the shared browser cookie
+    if _is_api_request() and account.get("active_tab_id"):
+        req_tab = _get_request_tab_id()
+        if not req_tab or req_tab != account.get("active_tab_id"):
+            return None, "other_tab"
 
     return account, None
 
@@ -146,15 +159,12 @@ def health() -> tuple[Response, int]:
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    # If already logged in validly, route straight to destination
-    existing, _ = _validate_current_session()
-    if existing and request.method == "GET":
-        return redirect(url_for("admin_dashboard" if existing["role"] == "admin" else "index"))
-
     error = None
     reason = request.args.get("reason")
     if reason == "other_device":
-        error = "You were logged out because this account signed in on another device or browser."
+        error = "You were logged out because this ID signed in on another tab, browser, or device."
+    elif reason == "other_tab":
+        error = "This ID is active in another tab or window. Sign in here to switch to this tab (the previous one will be logged out)."
     elif reason == "account_disabled":
         error = "Your account has been deactivated by an administrator."
 
@@ -162,17 +172,17 @@ def login():
     if request.method == "POST":
         userid_value = (request.form.get("userid") or "").strip()
         activation_key = (request.form.get("activation_key") or "").strip()
+        tab_id = (request.form.get("tab_id") or "").strip() or secrets.token_hex(16)
         account, auth_error = authenticate_account(userid_value, activation_key)
         if auth_error or not account:
             error = auth_error or "Invalid credentials."
         else:
             session.clear()
             session["account_id"] = account["id"]
-            if account["role"] == "user":
-                session["session_token"] = start_user_session(account["id"])
-                return redirect(url_for("index"))
-            touch_account_last_seen(account["id"])
-            return redirect(url_for("admin_dashboard"))
+            session["session_token"] = start_user_session(account["id"], tab_id=tab_id)
+            if account["role"] == "admin":
+                return redirect(url_for("admin_dashboard"))
+            return redirect(url_for("index"))
 
     return render_template("login.html", error=error, userid=userid_value)
 

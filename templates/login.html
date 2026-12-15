@@ -140,6 +140,7 @@
     {% endif %}
 
     <form method="POST" action="{{ url_for('login') }}">
+      <input type="hidden" name="tab_id" id="loginTabId" />
       <div class="field">
         <label for="userid">Username / User ID</label>
         <input
@@ -171,8 +172,20 @@
 
     <div class="note">
       Admins and users sign in through the same panel.<br />
-      Each user account is active on one device/browser at a time.
+      Each account is active on one tab/device at a time.
     </div>
   </main>
+  <script>
+    (function () {
+      let id = sessionStorage.getItem("license_editor_client_id");
+      if (!id) {
+        id = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : "u_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem("license_editor_client_id", id);
+      }
+      document.getElementById("loginTabId").value = id;
+    })();
+  </script>
 </body>
 </html>
