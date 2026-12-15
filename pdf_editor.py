@@ -1177,20 +1177,41 @@ def _draw_inline_reflow_target(
 
     total_w = sum(s["mfont"].text_length(s["text"], fontsize=s["fontsize"]) for s in seq)
 
-    # Overflow: shrink the whole line a little (down to 75%), never wrap.
+        # Overflow: shrink the whole line a little (down to 75%), never wrap.
     # To disable shrinking, change this to: scale = 1.0
     scale = 1.0
     if total_w > max_width:
         scale = max(0.75, max_width / total_w)
 
+    def _space_w(mf, fs: float) -> float:
+        w = mf.text_length(" ", fontsize=fs)
+        # glyph না থাকলে 0 আসে, তখন স্বাভাবিক প্রস্থ ধরা হবে
+        if w <= 0.05 * fs or w > 0.6 * fs:
+            w = 0.27 * fs
+        return w
+
     x = ox
     for s in seq:
         fs = s["fontsize"] * scale
+        mf = s["mfont"]
+        raw = s["text"]
+        body = raw.strip(" ")
+
+        # শুধু স্পেস হলে আঁকবে না, কেবল x এগোবে
+        if not body:
+            x += _space_w(mf, fs) * len(raw)
+            continue
+
+        lead = len(raw) - len(raw.lstrip(" "))
+        trail = len(raw) - len(raw.rstrip(" "))
+
+        x += _space_w(mf, fs) * lead
         page.insert_text(
             (x, oy),
-            s["text"],
+            body,
             fontname=s["fontname"],
             fontsize=fs,
             color=s["color"],
         )
-        x += s["mfont"].text_length(s["text"], fontsize=fs)
+        x += mf.text_length(body, fontsize=fs)
+        x += _space_w(mf, fs) * trail
