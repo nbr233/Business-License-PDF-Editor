@@ -1345,3 +1345,212 @@ def build_custom_template_pdf_bytes(
         field_fonts=field_fonts,
         custom_fonts=custom_fonts,
     )
+
+
+# ======================================================================
+# COMPANION PATCH (appended): split করা অংশ সরলে ওই একই লাইনের
+# বাকি unmapped লেখাও (যেমন "Phone :") সাথে সরে যায়।
+# ======================================================================
+def _target_rects(t: dict) -> list:
+    rects = t.get("redact_rects")
+    if isinstance(rects, list) and rects:
+        return [r for r in rects if r and len(r) == 4]
+    rb = t.get("redact") or t.get("bbox")
+    return [rb] if rb and len(rb) == 4 else []
+
+
+def _in_rects(cx: float, cy: float, rects: list, pad: float = 0.6) -> bool:
+    return any(
+        r[0] - pad <= cx <= r[2] + pad and r[1] - pad <= cy <= r[3] + pad
+        for r in rects
+    )
+
+
+def _page_char_lines(page) -> list[list[dict]]:
+    xref_by_name: dict[str, int] = {}
+    for it in page.get_fonts(full=True):
+        xref, base = it[0], it[3]
+        if base:
+            xref_by_name[base] = int(xref)
+            xref_by_name[strip_subset_prefix(base)] = int(xref)
+
+    out: list[list[dict]] = []
+    for b in page.get_text("rawdict").get("blocks", []):
+        for ln in b.get("lines", []):
+            chars: list[dict] = []
+            for si, s in enumerate(ln.get("spans", [])):
+                raw_font = str(s.get("font") or "")
+                clean = strip_subset_prefix(raw_font)
+                flags = int(s.get("flags", 0))
+                ci = int(s.get("color", 0))
+                meta = {
+                    "fontsize": round(float(s.get("size", 10.0)), 2),
+                    "color": [
+                        round(((ci >> 16) & 0xFF) / 255.0, 4),
+                        round(((ci >> 8) & 0xFF) / 255.0, 4),
+                        round((ci & 0xFF) / 255.0, 4),
+                    ],
+                    "pdf_font": clean,
+                    "pdf_raw_font": raw_font,
+                    "pdf_flags": flags,
+                    "pdf_font_xref": xref_by_name.get(raw_font) or xref_by_name.get(clean),
+                    "detected_style": auto_match_font_style(clean, flags),
+                }
+                for c in s.get("chars") or []:
+                    bb = c["bbox"]
+                    chars.append(
+                        {
+                            "c": c.get("c", ""),
+                            "bbox": [float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])],
+                            "origin": [float(c["origin"][0]), float(c["origin"][1])],
+                            "cx": (float(bb[0]) + float(bb[2])) / 2.0,
+                            "cy": (float(bb[1]) + float(bb[3])) / 2.0,
+                            "span": si,
+                            "meta": meta,
+                        }
+                    )
+            if chars:
+                out.append(chars)
+    return out
+
+
+def _add_companions(pdf_bytes, orig_fields, shifted_fields, values):
+    """সরে যাওয়া target-এর লাইনের বাকি unmapped লেখাকে synthetic ফিল্ড বানিয়ে সরায়।"""
+    pairs = []
+    for fo, fs_ in zip(orig_fields or [], shifted_fields or []):
+        for to, ts in zip(fo.get("targets") or [], fs_.get("targets") or []):
+            if ts is to or to.get("inline_reflow"):
+                continue
+            o0, o1 = to.get("origin"), ts.get("origin")
+            if not (o0 and o1 and len(o0) == 2 and len(o1) == 2):
+                continue
+            dy = float(o1[1]) - float(o0[1])
+            if abs(dy) >= 0.3:
+                pairs.append((int(to.get("page", 0)), to, dy))
+    if not pairs:
+        return [], {}
+
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    extra_fields: list[dict] = []
+    extra_values: dict[str, str] = {}
+    try:
+        page_cache: dict[int, tuple] = {}
+        done: set[tuple[int, int]] = set()
+        for p_idx, to, dy in pairs:
+            if not 0 <= p_idx < len(doc):
+                continue
+            if p_idx not in page_cache:
+                all_rects: list = []
+                for f in orig_fields or []:
+                    for t in f.get("targets") or []:
+                        if int(t.get("page", 0)) == p_idx:
+                            all_rects.extend(_target_rects(t))
+                page_cache[p_idx] = (_page_char_lines(doc[p_idx]), all_rects)
+            lines, all_rects = page_cache[p_idx]
+            own = _target_rects(to)
+
+            for li, chars in enumerate(lines):
+                if (p_idx, li) in done:
+                    continue
+                if not any(_in_rects(c["cx"], c["cy"], own) for c in chars):
+                    continue
+                done.add((p_idx, li))
+
+                # mapped অংশ বাদ দিয়ে বাকি অংশগুলোকে chunk করা
+                chunks: list[list[dict]] = []
+                cur: list[dict] = []
+                cur_span = None
+                for c in chars:
+                    if _in_rects(c["cx"], c["cy"], all_rects):
+                        if cur:
+                            chunks.append(cur)
+                        cur, cur_span = [], None
+                        continue
+                    if cur and c["span"] != cur_span:
+                        chunks.append(cur)
+                        cur = []
+                    cur.append(c)
+                    cur_span = c["span"]
+                if cur:
+                    chunks.append(cur)
+
+                for ch in chunks:
+                    idxs = [i for i, c in enumerate(ch) if c["c"].strip()]
+                    if not idxs:
+                        continue
+                    seg = ch[idxs[0] : idxs[-1] + 1]
+                    text = "".join(c["c"] for c in seg)
+                    x0 = min(c["bbox"][0] for c in seg)
+                    y0 = min(c["bbox"][1] for c in seg)
+                    x1 = max(c["bbox"][2] for c in seg)
+                    y1 = max(c["bbox"][3] for c in seg)
+                    meta = seg[0]["meta"]
+                    rect = [
+                        round(max(0.0, x0 - 0.5), 2),
+                        round(y0 + 0.4, 2),
+                        round(x1 + 0.8, 2),
+                        round(y1 - 0.4, 2),
+                    ]
+                    cid = f"__companion_{len(extra_fields)}"
+                    extra_values[cid] = text
+                    extra_fields.append(
+                        {
+                            "id": cid,
+                            "label": "",
+                            "section": "main",
+                            "input_type": "text",
+                            "font_style": "auto",
+                            "targets": [
+                                {
+                                    "page": p_idx,
+                                    "redact_rects": [rect],
+                                    "redact": rect,
+                                    "bbox": [x0, y0, x1, y1],
+                                    "origin": [seg[0]["origin"][0], seg[0]["origin"][1] + dy],
+                                    "fontsize": meta["fontsize"],
+                                    "color": meta["color"],
+                                    "pdf_font": meta["pdf_font"],
+                                    "pdf_raw_font": meta["pdf_raw_font"],
+                                    "pdf_flags": meta["pdf_flags"],
+                                    "pdf_font_xref": meta["pdf_font_xref"],
+                                    "detected_style": meta["detected_style"],
+                                    "max_width": float(doc[p_idx].rect.width),
+                                    "line_height": round(meta["fontsize"] * 1.22, 2),
+                                    "original_text": text,
+                                }
+                            ],
+                        }
+                    )
+    finally:
+        doc.close()
+    return extra_fields, extra_values
+
+
+def build_custom_template_pdf_bytes(
+    *,
+    pdf_bytes: bytes,
+    fields_config: list[dict],
+    values: dict[str, str],
+    field_fonts: dict[str, str] | None = None,
+    custom_fonts: list[dict] | None = None,
+) -> bytes:
+    cfg, vals = fields_config, values
+    if AUTO_SHIFT_ENABLED:
+        try:
+            shifted = _shifted_fields(pdf_bytes, fields_config, values, field_fonts, custom_fonts)
+            if shifted is not None:
+                extra_fields, extra_vals = _add_companions(
+                    pdf_bytes, fields_config, shifted, values
+                )
+                cfg = list(shifted) + extra_fields
+                vals = {**values, **extra_vals}
+        except Exception:
+            logging.exception("shift-text failed; using original layout")
+            cfg, vals = fields_config, values
+    return _base_build_custom_template_pdf_bytes(
+        pdf_bytes=pdf_bytes,
+        fields_config=cfg,
+        values=vals,
+        field_fonts=field_fonts,
+        custom_fonts=custom_fonts,
+    )
