@@ -1554,3 +1554,89 @@ def build_custom_template_pdf_bytes(
         field_fonts=field_fonts,
         custom_fonts=custom_fonts,
     )
+
+
+# ======================================================================
+# BOLD PATCH (appended): ফিল্ডে bold চালু থাকলে bold ফন্টে বসায়।
+# ======================================================================
+import logging
+
+_prev_build_for_bold = build_custom_template_pdf_bytes
+
+
+def _bold_style_key(key: str) -> str | None:
+    key = (key or "").strip()
+    if not key or key == "auto" or key.startswith("uploaded:"):
+        return None
+    if "bold" in key:
+        return key
+    if key.endswith("_italic"):
+        cand = key[: -len("_italic")] + "_bold_italic"
+    else:
+        cand = key + "_bold"
+    return cand if cand in FONT_STYLES else None
+
+
+def _force_bold_meta(meta: dict) -> dict:
+    m = dict(meta)
+    det = str(
+        m.get("detected_style")
+        or auto_match_font_style(str(m.get("pdf_font") or ""), int(m.get("pdf_flags") or 0))
+    )
+    if "bold" in det:
+        return m  # আগে থেকেই bold
+    bk = _bold_style_key(det)
+    if not bk:
+        return m
+    m["detected_style"] = bk
+    # embedded/uploaded ফন্টের বদলে bold ফন্ট যেন বেছে নেয়
+    m["pdf_font_xref"] = None
+    m["pdf_raw_font"] = ""
+    m["pdf_font"] = ""
+    return m
+
+
+def _bold_field(field: dict) -> dict:
+    nf = dict(field)
+    style = str(field.get("font_style") or "auto").strip()
+    if style != "auto":
+        bk = _bold_style_key(style)
+        if bk:
+            nf["font_style"] = bk
+        return nf
+
+    new_targets = []
+    for t in field.get("targets") or []:
+        nt = _force_bold_meta(t)
+        if t.get("runs"):
+            nt["runs"] = [
+                _force_bold_meta(r) if (r.get("type") or "static") == "field" else r
+                for r in t["runs"]
+            ]
+        new_targets.append(nt)
+    nf["targets"] = new_targets
+    return nf
+
+
+def build_custom_template_pdf_bytes(
+    *,
+    pdf_bytes: bytes,
+    fields_config: list[dict],
+    values: dict[str, str],
+    field_fonts: dict[str, str] | None = None,
+    custom_fonts: list[dict] | None = None,
+) -> bytes:
+    cfg = fields_config
+    try:
+        if any(f.get("bold") for f in fields_config or []):
+            cfg = [_bold_field(f) if f.get("bold") else f for f in fields_config]
+    except Exception:
+        logging.exception("bold patch failed; continuing without bold")
+        cfg = fields_config
+    return _prev_build_for_bold(
+        pdf_bytes=pdf_bytes,
+        fields_config=cfg,
+        values=values,
+        field_fonts=field_fonts,
+        custom_fonts=custom_fonts,
+    )

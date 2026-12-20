@@ -473,6 +473,29 @@
       gap: 12px;
       margin-bottom: 12px;
     }
+        .bold-toggle {
+      flex: 0 0 auto;
+      width: 34px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: #334155;
+      border-radius: 7px;
+      font-size: 15px;
+      font-weight: 800;
+      font-family: Georgia, serif;
+      cursor: pointer;
+    }
+
+    .bold-toggle:hover {
+      background: #e2e8f0;
+    }
+
+    .bold-toggle.on {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
   </style>
 </head>
 
@@ -865,10 +888,14 @@
       controls.appendChild(secSelect);
       card.appendChild(controls);
 
-      const fontRow = document.createElement("div");
+            const fontRow = document.createElement("div");
       fontRow.style.marginBottom = "8px";
+      fontRow.style.display = "flex";
+      fontRow.style.gap = "6px";
+      fontRow.style.alignItems = "stretch";
       const fontSel = document.createElement("select");
       fontSel.className = "input-inline";
+      fontSel.style.flex = "1";
       fontSel.title = "Font Style";
       Object.entries(FONT_STYLES).forEach(([key, meta]) => {
         const opt = document.createElement("option");
@@ -881,6 +908,17 @@
         field.font_style = fontSel.value;
       });
       fontRow.appendChild(fontSel);
+
+      const boldBtn = document.createElement("button");
+      boldBtn.type = "button";
+      boldBtn.className = "bold-toggle" + (field.bold ? " on" : "");
+      boldBtn.textContent = "B";
+      boldBtn.title = "Bold";
+      boldBtn.addEventListener("click", () => {
+        field.bold = !field.bold;
+        boldBtn.classList.toggle("on", field.bold);
+      });
+      fontRow.appendChild(boldBtn);
       card.appendChild(fontRow);
 
       if (field.section === "random") {
