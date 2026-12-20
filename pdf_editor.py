@@ -1215,3 +1215,242 @@ def _draw_inline_reflow_target(
         )
         x += mf.text_length(body, fontsize=fs)
         x += _space_w(mf, fs) * trail
+
+
+
+# ======================================================================
+# AUTO-SHIFT PATCH (appended): multi-line field-এর লাইন সংখ্যা কম/বেশি হলে
+# তার নিচের সব কনটেন্ট (লেখা, লাইন, ছবি) উপরে/নিচে সরে যাবে,
+# যাতে লাইনের মাঝে বাড়তি ফাঁকা বা ওভারল্যাপ না থাকে।
+# বন্ধ করতে: AUTO_SHIFT_ENABLED = False
+# ======================================================================
+import logging
+
+AUTO_SHIFT_ENABLED = True
+_SHIFT_TOL = 2.0
+_orig_build_custom_template_pdf_bytes = build_custom_template_pdf_bytes
+
+
+def _auto_shift_orig_lines(target: dict, line_height: float) -> int:
+    txt = str(target.get("original_text") or "")
+    if txt and not txt.startswith("Custom ("):
+        return max(1, txt.count("\n") + 1)
+    bb = target.get("redact") or target.get("bbox") or [0, 0, 0, 0]
+    h = float(bb[3]) - float(bb[1])
+    return max(1, int(round(h / max(line_height, 1.0))))
+
+
+def _auto_shift_group_events(evs: list[dict]) -> list[dict]:
+    groups: list[dict] = []
+    for e in sorted(evs, key=lambda x: x["t"]):
+        if groups and e["t"] - groups[-1]["t"] <= _SHIFT_TOL:
+            if abs(e["d"]) > abs(groups[-1]["d"]):
+                groups[-1]["d"] = e["d"]
+            groups[-1]["tids"].add(e["tid"])
+        else:
+            groups.append({"t": e["t"], "d": e["d"], "tids": {e["tid"]}})
+    return groups
+
+
+def _auto_shift_target_copy(t: dict, dy: float, ext: float) -> dict:
+    nt = dict(t)
+
+    def sh(box):
+        return [box[0], box[1] + dy, box[2], box[3] + dy]
+
+    origin = t.get("origin")
+    if origin and len(origin) == 2:
+        nt["origin"] = [origin[0], origin[1] + dy]
+    bbox = t.get("bbox")
+    if bbox and len(bbox) == 4:
+        nt["bbox"] = sh(bbox)
+
+    rects = t.get("redact_rects")
+    red = t.get("redact") or t.get("bbox")
+    if isinstance(rects, list) and rects:
+        nt["redact_rects"] = [sh(r) if r and len(r) == 4 else r for r in rects]
+    elif red and len(red) == 4:
+        nt["redact_rects"] = [sh(red)]
+    if red and len(red) == 4:
+        r = sh(red)
+        r[3] += ext  # বড় হলে যেন আগের compress লজিক না চলে
+        nt["redact"] = r
+    return nt
+
+
+def _auto_shift_compose_page(doc, src, p_idx: int, groups: list[dict]) -> None:
+    old = doc[p_idx]
+    W, H = float(old.rect.width), float(old.rect.height)
+    new = doc.new_page(pno=p_idx, width=W, height=H)
+    bounds = [0.0] + [min(max(g["t"], 0.0), H) for g in groups] + [H]
+    shifts = [0.0]
+    for g in groups:
+        shifts.append(shifts[-1] + g["d"])
+    for k in range(len(bounds) - 1):
+        y0, y1 = bounds[k], bounds[k + 1]
+        d0, d1 = y0 + shifts[k], y1 + shifts[k]
+        if d0 < 0:
+            y0 -= d0
+            d0 = 0.0
+        if d1 > H:
+            y1 -= d1 - H
+            d1 = H
+        if y1 - y0 < 0.5 or d1 - d0 < 0.5:
+            continue
+        new.show_pdf_page(
+            pymupdf.Rect(0, d0, W, d1),
+            src,
+            p_idx,
+            clip=pymupdf.Rect(0, y0, W, y1),
+            keep_proportion=False,
+            overlay=True,
+        )
+    doc.delete_page(p_idx + 1)
+
+
+def _build_with_auto_shift(*, pdf_bytes, fields_config, values, field_fonts, custom_fonts):
+    fonts_map = field_fonts or {}
+    uploaded_fonts = custom_fonts or []
+    events: dict[int, list[dict]] = {}
+    grow: dict[int, float] = {}
+
+    # ১) প্রতিটি multi-line ফিল্ডের লাইন কমা/বাড়া মাপা
+    scratch = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        caches: dict[int, dict] = {}
+        for field in fields_config or []:
+            if field.get("input_type") != "multiline":
+                continue
+            fid = str(field.get("id") or "")
+            val = (values.get(fid) or "").strip()
+            style_key = str(fonts_map.get(fid) or field.get("font_style") or "auto").strip()
+            for target in field.get("targets") or []:
+                if target.get("inline_reflow"):
+                    continue
+                p_idx = int(target.get("page", 0))
+                if not 0 <= p_idx < len(scratch):
+                    continue
+                fontsize = float(target.get("fontsize", 10.0))
+                max_width = float(target.get("max_width") or 360.0)
+                line_height = float(target.get("line_height") or round(fontsize * 1.22, 2))
+                if val:
+                    _fn, mfont = _resolve_target_font(
+                        doc=scratch,
+                        page=scratch[p_idx],
+                        style_key=style_key,
+                        target=target,
+                        sample_text=val,
+                        uploaded_fonts=uploaded_fonts,
+                        font_cache=caches.setdefault(p_idx, {}),
+                    )
+                    new_lines = max(1, len(_wrap_address_lines(val, mfont, fontsize, max_width)))
+                else:
+                    new_lines = 1
+                orig_lines = _auto_shift_orig_lines(target, line_height)
+                delta = (new_lines - orig_lines) * line_height
+                if abs(delta) < 0.5:
+                    continue
+                bb = target.get("bbox") or target.get("redact")
+                if not bb or len(bb) != 4:
+                    continue
+                events.setdefault(p_idx, []).append({"t": float(bb[3]), "d": delta, "tid": id(target)})
+                if delta > 0:
+                    grow[id(target)] = delta
+    finally:
+        scratch.close()
+
+    if not events:
+        return None  # কিছু সরাতে হবে না -> আগের ফাংশনই চলবে
+
+    groups_by_page = {p: _auto_shift_group_events(ev) for p, ev in events.items()}
+
+    # ২) পুরোনো লেখা মুছে, নিচের অংশ সরিয়ে নতুন পেজ বানানো
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        for p_idx in groups_by_page:
+            page = doc[p_idx]
+            for field in fields_config or []:
+                for target in field.get("targets") or []:
+                    if int(target.get("page", 0)) != p_idx:
+                        continue
+                    rects = target.get("redact_rects")
+                    if isinstance(rects, list) and rects:
+                        for rb in rects:
+                            if rb and len(rb) == 4:
+                                page.add_redact_annot(pymupdf.Rect(*rb), fill=None)
+                    else:
+                        rb = target.get("redact") or target.get("bbox")
+                        if rb and len(rb) == 4:
+                            page.add_redact_annot(pymupdf.Rect(*rb), fill=None)
+            page.apply_redactions(
+                images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+            )
+
+        src = pymupdf.open(stream=doc.tobytes(garbage=0), filetype="pdf")
+        try:
+            for p_idx, groups in groups_by_page.items():
+                _auto_shift_compose_page(doc, src, p_idx, groups)
+        finally:
+            src.close()
+        # garbage=0: font xref নম্বর অপরিবর্তিত থাকে, তাই embedded font মিলবে
+        shifted_bytes = doc.tobytes(garbage=0, deflate=True)
+    finally:
+        doc.close()
+
+    # ৩) নিচের ফিল্ডগুলোর পজিশন সরিয়ে আগের ফাংশন দিয়েই লেখা বসানো
+    new_fields = []
+    for field in fields_config or []:
+        nf = dict(field)
+        nts = []
+        for t in field.get("targets") or []:
+            groups = groups_by_page.get(int(t.get("page", 0)))
+            dy = 0.0
+            if groups:
+                bb = t.get("bbox") or t.get("redact") or [0, 0, 0, 0]
+                top = float(bb[1])
+                dy = sum(g["d"] for g in groups if g["t"] <= top + _SHIFT_TOL and id(t) not in g["tids"])
+            ext = grow.get(id(t), 0.0)
+            nts.append(_auto_shift_target_copy(t, dy, ext) if (dy or ext) else t)
+        nf["targets"] = nts
+        new_fields.append(nf)
+
+    return _orig_build_custom_template_pdf_bytes(
+        pdf_bytes=shifted_bytes,
+        fields_config=new_fields,
+        values=values,
+        field_fonts=field_fonts,
+        custom_fonts=custom_fonts,
+    )
+
+
+def build_custom_template_pdf_bytes(
+    *,
+    pdf_bytes: bytes,
+    fields_config: list[dict],
+    values: dict[str, str],
+    field_fonts: dict[str, str] | None = None,
+    custom_fonts: list[dict] | None = None,
+) -> bytes:
+    out = None
+    if AUTO_SHIFT_ENABLED:
+        try:
+            out = _build_with_auto_shift(
+                pdf_bytes=pdf_bytes,
+                fields_config=fields_config,
+                values=values,
+                field_fonts=field_fonts,
+                custom_fonts=custom_fonts,
+            )
+        except Exception:
+            logging.exception("auto-shift failed; falling back to original renderer")
+            out = None
+    if out is not None:
+        return out
+    return _orig_build_custom_template_pdf_bytes(
+        pdf_bytes=pdf_bytes,
+        fields_config=fields_config,
+        values=values,
+        field_fonts=field_fonts,
+        custom_fonts=custom_fonts,
+    )
