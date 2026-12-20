@@ -533,7 +533,7 @@ def build_license_pdf_bytes(
     return pdf_bytes
 
 
-def render_pdf_page_png(pdf_bytes: bytes, page_index: int = 0, dpi: int = 150) -> bytes:
+def render_pdf_page_png(pdf_bytes: bytes, page_index: int = 0, dpi: int = 60) -> bytes:
     """Render a page of generated PDF bytes to PNG for crisp live browser preview."""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
