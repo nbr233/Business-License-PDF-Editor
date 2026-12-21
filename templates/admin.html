@@ -9,19 +9,19 @@
     :root {
       --bg: #f1f5f9;
       --card: #ffffff;
-      --border: #cbd5e1;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
       --text: #0f172a;
       --muted: #64748b;
       --primary: #0369a1;
       --primary-hover: #0284c7;
+      --primary-soft: #eff6ff;
       --danger: #dc2626;
-      --danger-hover: #b91c1c;
+      --success: #059669;
       --radius: 12px;
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
@@ -34,22 +34,24 @@
     .topbar {
       background: var(--card);
       border-bottom: 1px solid var(--border);
-      padding: 14px 24px;
+      padding: 12px 22px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
       flex-wrap: wrap;
       position: sticky;
       top: 0;
-      z-index: 20;
+      z-index: 25;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     }
 
     .topbar h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 700;
       color: #0357a3;
+      letter-spacing: -0.01em;
     }
 
     .topbar .subtitle {
@@ -61,7 +63,7 @@
     .topbar-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
 
@@ -69,55 +71,55 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 7px 12px;
+      padding: 6px 12px;
       border-radius: 999px;
       background: #ecfdf5;
       border: 1px solid #a7f3d0;
       color: #065f46;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       white-space: nowrap;
     }
 
     .active-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: #10b981;
       box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
     }
 
     .admin-shell {
-      max-width: 1380px;
-      margin: 18px auto 36px;
+      max-width: 1420px;
+      margin: 18px auto 40px;
       padding: 0 18px;
       display: grid;
-      grid-template-columns: 230px 1fr;
+      grid-template-columns: 232px 1fr;
       gap: 18px;
       align-items: start;
     }
 
     @media (max-width: 960px) {
-      .admin-shell {
-        grid-template-columns: 1fr;
-      }
+      .admin-shell { grid-template-columns: 1fr; }
+      .sidebar { position: static !important; }
     }
 
     .sidebar {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 12px;
+      padding: 10px;
       position: sticky;
-      top: 84px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+      top: 76px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
 
     .nav-menu-item {
       border-radius: 9px;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
       overflow: hidden;
       border: 1px solid transparent;
+      transition: background 0.12s, border-color 0.12s;
     }
 
     .nav-menu-item.open {
@@ -131,34 +133,45 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 10px 12px;
+      padding: 10px 11px;
       border: none;
       background: transparent;
       color: #1e293b;
       font-size: 13px;
-      font-weight: 700;
+      font-weight: 600;
       font-family: inherit;
       cursor: pointer;
       text-align: left;
     }
 
-    .nav-menu-btn:hover {
-      background: #f1f5f9;
+    .nav-menu-btn .nav-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nav-menu-btn svg {
+      width: 16px;
+      height: 16px;
+      color: var(--muted);
+      flex-shrink: 0;
     }
 
     .nav-menu-item.open > .nav-menu-btn {
       color: var(--primary);
-      background: #eff6ff;
+      background: var(--primary-soft);
+    }
+
+    .nav-menu-item.open > .nav-menu-btn svg {
+      color: var(--primary);
     }
 
     .nav-submenu {
       display: none;
-      padding: 4px 10px 8px 18px;
+      padding: 4px 10px 8px 34px;
     }
 
-    .nav-menu-item.open .nav-submenu {
-      display: block;
-    }
+    .nav-menu-item.open .nav-submenu { display: block; }
 
     .nav-sub-link {
       display: block;
@@ -176,117 +189,154 @@
     }
 
     .pill-count {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       background: #fef3c7;
       color: #92400e;
-      padding: 2px 7px;
+      padding: 2px 6px;
       border-radius: 999px;
+      margin-left: 4px;
     }
 
-    .admin-section {
-      display: none;
-    }
-
-    .admin-section.active {
-      display: block;
-    }
-
-    .flash {
-      padding: 11px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 500;
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
       margin-bottom: 16px;
     }
 
-    .flash.success {
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
-      color: #065f46;
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
-    .flash.error {
-      background: #fef2f2;
-      border: 1px solid #fecaca;
-      color: #b91c1c;
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     }
+
+    .kpi-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .kpi-icon svg { width: 19px; height: 19px; }
+    .kpi-blue { background: #e0f2fe; color: #0369a1; }
+    .kpi-green { background: #dcfce7; color: #15803d; }
+    .kpi-amber { background: #fef3c7; color: #b45309; }
+    .kpi-indigo { background: #e0e7ff; color: #4338ca; }
+
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.1;
+    }
+
+    .kpi-lbl {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      font-weight: 500;
+    }
+
+    .admin-section { display: none; }
+    .admin-section.active { display: block; }
+
+    .flash {
+      padding: 11px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 14px;
+    }
+
+    .flash.success { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+    .flash.error { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
 
     .created-banner {
       background: #eff6ff;
       border: 1px solid #93c5fd;
       border-radius: var(--radius);
-      padding: 16px 20px;
-      margin-bottom: 18px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
+      font-size: 13px;
     }
 
     .created-banner code {
       background: #ffffff;
       border: 1px solid #bfdbfe;
-      padding: 4px 9px;
+      padding: 3px 8px;
       border-radius: 6px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       color: #1e3a8a;
-      letter-spacing: 0.04em;
     }
 
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
-      margin-bottom: 18px;
+      gap: 16px;
+      margin-bottom: 16px;
     }
 
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-      margin-bottom: 18px;
+      gap: 14px;
     }
 
-    @media (max-width: 1100px) {
-      .grid-3 {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-
-    @media (max-width: 820px) {
-      .grid-2,
-      .grid-3 {
-        grid-template-columns: 1fr;
-      }
-    }
+    @media (max-width: 1100px) { .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 820px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
 
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 20px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-      margin-bottom: 18px;
+      padding: 18px 20px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      margin-bottom: 16px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
     }
 
     .card h2 {
-      margin: 0 0 4px;
-      font-size: 16px;
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 700;
       color: #0f172a;
     }
 
     .card .desc {
-      margin: 0 0 14px;
+      margin: 3px 0 12px;
       font-size: 12px;
       color: var(--muted);
     }
 
-    .field {
-      margin-bottom: 11px;
-    }
+    .field { margin-bottom: 11px; }
 
     .field label {
       display: block;
@@ -301,7 +351,7 @@
     .field textarea {
       width: 100%;
       padding: 8px 10px;
-      border: 1px solid var(--border);
+      border: 1px solid var(--border-strong);
       border-radius: 8px;
       font-size: 13px;
       font-family: inherit;
@@ -320,73 +370,119 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 8px 13px;
+      gap: 6px;
+      padding: 7px 12px;
       border-radius: 8px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       font-family: inherit;
       cursor: pointer;
       text-decoration: none;
       border: 1px solid transparent;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
     }
 
-    .btn-primary {
-      background: var(--primary);
-      color: #ffffff;
+    .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    .btn-primary { background: var(--primary); color: #ffffff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary-full { background: var(--primary); color: #ffffff; width: 100%; padding: 9px 14px; font-size: 13.5px; }
+    .btn-primary-full:hover { background: var(--primary-hover); }
+
+    .btn-secondary { background: #ffffff; border-color: var(--border-strong); color: #334155; }
+    .btn-secondary:hover { background: #f1f5f9; }
+
+    .btn-success { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+    .btn-success:hover { background: #d1fae5; }
+
+    .btn-danger { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
+    .btn-danger:hover { background: #fee2e2; }
+
+    .btn-sm { padding: 5px 9px; font-size: 11.5px; border-radius: 7px; }
+
+    /* Iconic single-line actions + 3-dot menu */
+    .actions-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: nowrap;
+      white-space: nowrap;
     }
 
-    .btn-primary-full {
-      background: var(--primary);
-      color: #ffffff;
-      width: 100%;
-      padding: 10px 14px;
-      font-size: 14px;
-    }
-
-    .btn-primary:hover,
-    .btn-primary-full:hover {
-      background: var(--primary-hover);
-    }
-
-    .btn-secondary {
-      background: #f8fafc;
-      border-color: var(--border);
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: #ffffff;
       color: #334155;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
     }
 
-    .btn-secondary:hover {
-      background: #e2e8f0;
+    .icon-btn svg { width: 15px; height: 15px; }
+    .icon-btn:hover { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
+    .icon-btn.primary { color: var(--primary); border-color: #bae6fd; background: #f0f9ff; }
+    .icon-btn.primary:hover { background: #e0f2fe; border-color: #7dd3fc; }
+    .icon-btn.success { color: #047857; border-color: #6ee7b7; background: #ecfdf5; }
+    .icon-btn.success:hover { background: #d1fae5; }
+    .icon-btn.danger { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+    .icon-btn.danger:hover { background: #fee2e2; }
+
+    .more-menu-wrap {
+      position: relative;
+      display: inline-flex;
     }
 
-    .btn-sm {
-      padding: 5px 8px;
-      font-size: 11px;
+    .more-menu {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      min-width: 156px;
+      background: #ffffff;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+      padding: 5px;
+      z-index: 45;
+    }
+
+    .more-menu.open { display: block; }
+
+    .more-menu form { margin: 0; }
+
+    .menu-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border: none;
+      background: transparent;
+      color: #1e293b;
+      font-size: 12.5px;
+      font-weight: 500;
+      font-family: inherit;
       border-radius: 6px;
+      cursor: pointer;
+      text-align: left;
+      text-decoration: none;
     }
 
-    .btn-danger {
-      background: #fef2f2;
-      border-color: #fecaca;
-      color: var(--danger);
-    }
+    .menu-item svg { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+    .menu-item:hover { background: #f1f5f9; }
+    .menu-item.danger { color: #b91c1c; }
+    .menu-item.danger svg { color: #dc2626; }
+    .menu-item.danger:hover { background: #fef2f2; }
 
-    .btn-danger:hover {
-      background: #fee2e2;
-    }
-
-    .btn-success {
-      background: #ecfdf5;
-      border-color: #6ee7b7;
-      color: #065f46;
-    }
-
-    .btn-success:hover {
-      background: #d1fae5;
-    }
-
-    .table-wrap {
-      overflow-x: auto;
-    }
+    .table-wrap { overflow-x: auto; }
 
     table {
       width: 100%;
@@ -394,27 +490,31 @@
       font-size: 12.5px;
     }
 
-    th,
-    td {
+    th, td {
       text-align: left;
       padding: 10px 8px;
-      border-bottom: 1px solid #e2e8f0;
+      border-bottom: 1px solid #f1f5f9;
       vertical-align: middle;
     }
 
     th {
       font-size: 11px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
       background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
     }
+
+    tbody tr:hover { background: #f8fafc; }
 
     .badge {
       display: inline-block;
-      padding: 3px 8px;
+      padding: 2.5px 8px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       white-space: nowrap;
     }
@@ -429,26 +529,18 @@
     .key-cell {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
+      white-space: nowrap;
     }
 
     .key-code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11.5px;
+      font-size: 11px;
       background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      border: 1px solid var(--border);
       padding: 3px 6px;
       border-radius: 6px;
-    }
-
-    .row-actions {
-      display: flex;
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-
-    .row-actions form {
-      margin: 0;
+      color: #0f172a;
     }
 
     .plan-preview-card {
@@ -461,14 +553,8 @@
       flex-direction: column;
     }
 
-    .plan-preview-card.highlighted {
-      border-color: var(--primary);
-      border-width: 2px;
-    }
-
-    .plan-preview-card.disabled {
-      opacity: 0.65;
-    }
+    .plan-preview-card.highlighted { border-color: var(--primary); border-width: 2px; }
+    .plan-preview-card.disabled { opacity: 0.65; }
 
     .plan-badge {
       position: absolute;
@@ -491,13 +577,13 @@
       margin-bottom: 12px;
     }
 
-    .filter-bar input,
-    .filter-bar select {
-      padding: 7px 10px;
-      border: 1px solid var(--border);
+    .search-input {
+      padding: 7px 11px;
+      border: 1px solid var(--border-strong);
       border-radius: 8px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-family: inherit;
+      min-width: 220px;
     }
 
     .warn-note {
@@ -505,16 +591,15 @@
       border: 1px solid #fcd34d;
       color: #92400e;
       padding: 9px 12px;
-      border-radius: 8px;
+      border-radius: 9px;
       font-size: 12px;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
 
-    /* Modals */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.52);
+      background: rgba(15, 23, 42, 0.5);
       display: none;
       align-items: center;
       justify-content: center;
@@ -522,44 +607,69 @@
       z-index: 60;
     }
 
-    .modal-backdrop.open {
-      display: flex;
-    }
+    .modal-backdrop.open { display: flex; }
 
     .modal-card {
       width: 100%;
-      max-width: 620px;
+      max-width: 580px;
       background: #ffffff;
-      border-radius: 12px;
+      border-radius: 13px;
       padding: 20px;
       max-height: 90vh;
       overflow-y: auto;
       box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
     }
 
-    .modal-card h3 {
-      margin: 0 0 10px;
-      font-size: 17px;
-    }
+    .modal-card h3 { margin: 0 0 12px; font-size: 16.5px; }
   </style>
 </head>
 
 <body style="visibility: hidden;" data-active-section="{{ active_section }}">
+  <!-- Reusable crisp SVG icons -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="ic-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="ic-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></symbol>
+      <symbol id="ic-font" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></symbol>
+      <symbol id="ic-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></symbol>
+      <symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+      <symbol id="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="ic-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></symbol>
+      <symbol id="ic-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+      <symbol id="ic-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+      <symbol id="ic-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+      <symbol id="ic-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></symbol>
+      <symbol id="ic-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+      <symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></symbol>
+      <symbol id="ic-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+      <symbol id="ic-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
+      <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></symbol>
+      <symbol id="ic-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+      <symbol id="ic-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
+      <symbol id="ic-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></symbol>
+      <symbol id="ic-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol>
+    </defs>
+  </svg>
+
   <header class="topbar">
     <div>
       <h1>Admin Control Dashboard</h1>
       <div class="subtitle">
         Signed in as <strong>{{ current_user.name }}</strong> ({{ current_user.userid }}) •
-        Database: {{ "PostgreSQL" if using_postgres else "Local Dev SQLite (set DATABASE_URL for PostgreSQL)" }}
+        {{ "PostgreSQL" if using_postgres else "Local SQLite" }}
       </div>
     </div>
     <div class="topbar-actions">
       <div class="active-users-pill" id="activeUsersPill">
         <span class="active-dot"></span>
-        <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's' }}</span>
+        <span id="activeUsersText">{{ initial_active_users }} Active</span>
       </div>
-      <a href="{{ url_for('index') }}" class="btn btn-secondary">Open PDF Editor</a>
-      <a href="{{ url_for('logout') }}" class="btn btn-secondary">Logout</a>
+      <a href="{{ url_for('index') }}" class="btn btn-secondary">
+        <svg><use href="#ic-ext"/></svg> Open Editor
+      </a>
+      <a href="{{ url_for('logout') }}" class="btn btn-secondary">
+        <svg><use href="#ic-logout"/></svg> Logout
+      </a>
     </div>
   </header>
 
@@ -567,17 +677,17 @@
     <aside class="sidebar" aria-label="Admin navigation">
       <div class="nav-menu-item {{ 'open' if active_section == 'users' else '' }}" data-menu="users">
         <button type="button" class="nav-menu-btn" data-target="users">
-          <span>Users</span><span>▾</span>
+          <span class="nav-label"><svg><use href="#ic-users"/></svg> Users</span><span>▾</span>
         </button>
         <div class="nav-submenu">
           <a href="#usersListCard" class="nav-sub-link" data-jump="users">All Users &amp; Actions</a>
-          <a href="#createAccountsGrid" class="nav-sub-link" data-jump="users">Add Admin / User</a>
+          <a href="#usersListCard" class="nav-sub-link" data-jump="users" data-open-modal="addUserModal">Add User / Admin</a>
         </div>
       </div>
 
       <div class="nav-menu-item {{ 'open' if active_section == 'templates' else '' }}" data-menu="templates">
         <button type="button" class="nav-menu-btn" data-target="templates">
-          <span>Add Template</span><span>▾</span>
+          <span class="nav-label"><svg><use href="#ic-doc"/></svg> Add Template</span><span>▾</span>
         </button>
         <div class="nav-submenu">
           <a href="#uploadTemplateCard" class="nav-sub-link" data-jump="templates">Upload Country PDF</a>
@@ -587,7 +697,7 @@
 
       <div class="nav-menu-item {{ 'open' if active_section == 'fonts' else '' }}" data-menu="fonts">
         <button type="button" class="nav-menu-btn" data-target="fonts">
-          <span>Font Upload</span><span>▾</span>
+          <span class="nav-label"><svg><use href="#ic-font"/></svg> Font Upload</span><span>▾</span>
         </button>
         <div class="nav-submenu">
           <a href="#uploadFontCard" class="nav-sub-link" data-jump="fonts">Upload .ttf / .otf</a>
@@ -597,7 +707,7 @@
 
       <div class="nav-menu-item {{ 'open' if active_section == 'subscriptions' else '' }}" data-menu="subscriptions">
         <button type="button" class="nav-menu-btn" data-target="subscriptions">
-          <span>Subscriptions {% if pending_payments_count %}<span class="pill-count">{{ pending_payments_count }}</span>{% endif %}</span><span>▾</span>
+          <span class="nav-label"><svg><use href="#ic-card"/></svg> Subscriptions {% if pending_payments_count %}<span class="pill-count">{{ pending_payments_count }}</span>{% endif %}</span><span>▾</span>
         </button>
         <div class="nav-submenu">
           <a href="#planMgmtCard" class="nav-sub-link" data-jump="subscriptions">Plans ({{ plans | length }}/{{ max_plans }})</a>
@@ -620,66 +730,54 @@
         <div>
           <strong>{{ created_account.role | title }} Ready:</strong>
           {{ created_account.name }} ({{ created_account.email }}) —
-          User ID: <code>{{ created_account.userid }}</code>
-          18-Digit Key: <code id="newKeyCode">{{ created_account.activation_key }}</code>
+          ID: <code>{{ created_account.userid }}</code> •
+          Key: <code id="newKeyCode">{{ created_account.activation_key }}</code>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm"
-          onclick="copyText('{{ created_account.activation_key }}', this)">Copy Key</button>
+        <button type="button" class="btn btn-secondary btn-sm js-copy-btn" data-copy="{{ created_account.activation_key }}">
+          <svg><use href="#ic-copy"/></svg> Copy Key
+        </button>
       </div>
       {% endif %}
 
+      <!-- KPI Overview Strip -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-icon kpi-blue"><svg><use href="#ic-users"/></svg></div>
+          <div><div class="kpi-val">{{ accounts | length }}</div><div class="kpi-lbl">Total Accounts</div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon kpi-green"><svg><use href="#ic-pulse"/></svg></div>
+          <div><div class="kpi-val">{{ initial_active_users }}</div><div class="kpi-lbl">Active Now</div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon kpi-amber"><svg><use href="#ic-clock"/></svg></div>
+          <div><div class="kpi-val">{{ pending_payments_count }}</div><div class="kpi-lbl">Pending Payments</div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-icon kpi-indigo"><svg><use href="#ic-card"/></svg></div>
+          <div><div class="kpi-val">{{ plans | length }} / {{ max_plans }}</div><div class="kpi-lbl">Subscription Plans</div></div>
+        </div>
+      </div>
+
       <!-- ===================== SECTION 1: USERS ===================== -->
       <section class="admin-section {{ 'active' if active_section == 'users' else '' }}" id="section-users">
-        <div class="grid-2" id="createAccountsGrid">
-          <div class="card" style="margin-bottom:0;">
-            <h2>Add Admin</h2>
-            <p class="desc">Creates an administrator account with an automatic 18-digit activation key.</p>
-            <form method="POST" action="{{ url_for('admin_create_account') }}">
-              <input type="hidden" name="role" value="admin" />
-              <div class="field">
-                <label for="adminName">Name</label>
-                <input type="text" id="adminName" name="name" placeholder="Admin full name" required />
-              </div>
-              <div class="field">
-                <label for="adminEmail">Email</label>
-                <input type="email" id="adminEmail" name="email" placeholder="admin@company.com" required />
-              </div>
-              <div class="field">
-                <label for="adminUserid">User ID</label>
-                <input type="text" id="adminUserid" name="userid" placeholder="e.g. admin_rahim" required />
-              </div>
-              <button type="submit" class="btn btn-primary-full">Add Admin &amp; Generate 18-Digit Key</button>
-            </form>
+        <div class="card" id="usersListCard">
+          <div class="card-head">
+            <div>
+              <h2>Users &amp; Admins ({{ accounts | length }})</h2>
+              <p class="desc" style="margin:2px 0 0;">Quick actions are inline; secondary actions are inside the ⋮ menu.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="userSearchInput" class="search-input" placeholder="Search username, email, phone..." />
+              <button type="button" class="btn btn-primary" data-open-modal="addUserModal">
+                <svg><use href="#ic-plus"/></svg> Add User
+              </button>
+              <button type="button" class="btn btn-secondary" data-open-modal="addAdminModal">
+                <svg><use href="#ic-plus"/></svg> Add Admin
+              </button>
+            </div>
           </div>
 
-          <div class="card" style="margin-bottom:0;">
-            <h2>Add User</h2>
-            <p class="desc">Creates a single-device user account with an automatic 18-digit activation key.</p>
-            <form method="POST" action="{{ url_for('admin_create_account') }}">
-              <input type="hidden" name="role" value="user" />
-              <div class="field">
-                <label for="userName">Name</label>
-                <input type="text" id="userName" name="name" placeholder="User full name" required />
-              </div>
-              <div class="field">
-                <label for="userEmail">Email</label>
-                <input type="email" id="userEmail" name="email" placeholder="user@company.com" required />
-              </div>
-              <div class="field">
-                <label for="userUserid">User ID</label>
-                <input type="text" id="userUserid" name="userid" placeholder="e.g. client_01" required />
-              </div>
-              <button type="submit" class="btn btn-primary-full">Add User &amp; Generate 18-Digit Key</button>
-            </form>
-          </div>
-        </div>
-
-        <div class="card" id="usersListCard" style="margin-top:18px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-            <h2 style="margin:0;">All Admins &amp; Users ({{ accounts | length }})</h2>
-            <input type="text" id="userSearchInput" placeholder="Search username, email, phone..."
-              style="padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;min-width:240px;" />
-          </div>
           <div class="table-wrap">
             <table id="usersTable">
               <thead>
@@ -689,8 +787,8 @@
                   <th>Role</th>
                   <th>Activation Key</th>
                   <th>Subscription</th>
-                  <th>Account / Session</th>
-                  <th>Actions</th>
+                  <th>Status</th>
+                  <th style="text-align:right;">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -698,75 +796,83 @@
                 {% set sub = user_sub_map.get(acc.id, {}) %}
                 <tr data-search="{{ (acc.name ~ ' ' ~ acc.userid ~ ' ' ~ acc.email ~ ' ' ~ (acc.phone or '')) | lower }}">
                   <td>
-                    <strong>{{ acc.name }}</strong><br />
-                    <code>{{ acc.userid }}</code>
+                    <strong>{{ acc.name }}</strong>
+                    <div style="font-size:11.5px;color:var(--muted);"><code>{{ acc.userid }}</code></div>
                   </td>
                   <td>
                     <div>{{ acc.email }}</div>
                     {% if acc.phone %}<div style="font-size:11px;color:var(--muted);">{{ acc.phone }}</div>{% endif %}
                   </td>
                   <td>
-                    <span class="badge {{ 'badge-admin' if acc.role == 'admin' else 'badge-user' }}">
-                      {{ acc.role | upper }}
-                    </span>
+                    <span class="badge {{ 'badge-admin' if acc.role == 'admin' else 'badge-user' }}">{{ acc.role | upper }}</span>
                   </td>
                   <td>
                     <div class="key-cell">
                       <span class="key-code">{{ acc.activation_key }}</span>
-                      <button type="button" class="btn btn-secondary btn-sm"
-                        onclick="copyText('{{ acc.activation_key }}', this)">Copy</button>
+                      <button type="button" class="icon-btn js-copy-btn" style="width:26px;height:26px;" title="Copy key" data-copy="{{ acc.activation_key }}">
+                        <svg style="width:13px;height:13px;"><use href="#ic-copy"/></svg>
+                      </button>
                     </div>
                   </td>
                   <td>
                     {% if acc.role == 'admin' %}
-                    <span class="badge badge-admin">Admin</span>
+                    <span class="badge badge-admin">Unlimited</span>
                     {% else %}
                     <span class="badge badge-{{ sub.get('status', 'expired') }}">{{ sub.get('status_label', 'No Plan') }}</span>
                     <div style="font-size:11px;color:var(--muted);margin-top:2px;">
-                      {{ sub.get('plan_name', 'None') }}
-                      {% if sub.get('has_access') %} • {{ sub.get('remaining_text', '') }}{% endif %}
+                      {{ sub.get('plan_name', 'None') }}{% if sub.get('has_access') %} • {{ sub.get('remaining_text', '') }}{% endif %}
                     </div>
                     {% endif %}
                   </td>
                   <td>
-                    <span class="badge {{ 'badge-active' if acc.is_active else 'badge-blocked' }}">
-                      {{ "Active" if acc.is_active else "Blocked" }}
-                    </span>
-                    <div style="margin-top:3px;">
-                      {% if acc.is_online %}
-                      <span class="badge badge-online">Online</span>
-                      {% elif acc.active_session_token %}
-                      <span class="badge badge-user">Signed In</span>
-                      {% else %}
-                      <span style="font-size:11px;color:var(--muted);">Offline</span>
-                      {% endif %}
-                    </div>
+                    <span class="badge {{ 'badge-active' if acc.is_active else 'badge-blocked' }}">{{ "Active" if acc.is_active else "Blocked" }}</span>
+                    {% if acc.is_online %}
+                    <span class="badge badge-online" style="margin-left:3px;">Online</span>
+                    {% elif acc.active_session_token %}
+                    <span class="badge badge-user" style="margin-left:3px;">Signed In</span>
+                    {% endif %}
                   </td>
-                  <td>
-                    <div class="row-actions">
-                      <button type="button" class="btn btn-secondary btn-sm js-sub-control-btn"
-                        data-account-id="{{ acc.id }}" data-userid="{{ acc.userid }}">Subscription</button>
-                      <button type="button" class="btn btn-secondary btn-sm js-history-btn"
-                        data-account-id="{{ acc.id }}">History</button>
-                      <form method="POST" action="{{ url_for('admin_regenerate_key', account_id=acc.id) }}">
-                        <button type="submit" class="btn btn-secondary btn-sm">New Key</button>
-                      </form>
-                      {% if acc.id != current_user.id %}
-                      <form method="POST" action="{{ url_for('admin_toggle_account', account_id=acc.id) }}">
-                        <button type="submit" class="btn btn-secondary btn-sm">
-                          {{ "Block" if acc.is_active else "Unblock" }}
+                  <td style="text-align:right;">
+                    <div class="actions-inline">
+                      <button type="button" class="icon-btn primary js-sub-control-btn" title="Manage Subscription"
+                        data-account-id="{{ acc.id }}" data-userid="{{ acc.userid }}">
+                        <svg><use href="#ic-crown"/></svg>
+                      </button>
+                      <button type="button" class="icon-btn js-history-btn" title="View History"
+                        data-account-id="{{ acc.id }}">
+                        <svg><use href="#ic-clock"/></svg>
+                      </button>
+                      <div class="more-menu-wrap">
+                        <button type="button" class="icon-btn js-more-btn" title="More actions" aria-haspopup="true">
+                          <svg><use href="#ic-more"/></svg>
                         </button>
-                      </form>
-                      {% if acc.active_session_token %}
-                      <form method="POST" action="{{ url_for('admin_kick_account', account_id=acc.id) }}">
-                        <button type="submit" class="btn btn-secondary btn-sm">Kick</button>
-                      </form>
-                      {% endif %}
-                      <form method="POST" action="{{ url_for('admin_delete_account', account_id=acc.id) }}"
-                        onsubmit="return confirm('Delete {{ acc.userid }}?');">
-                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                      </form>
-                      {% endif %}
+                        <div class="more-menu">
+                          <form method="POST" action="{{ url_for('admin_regenerate_key', account_id=acc.id) }}">
+                            <button type="submit" class="menu-item">
+                              <svg><use href="#ic-key"/></svg> New Key
+                            </button>
+                          </form>
+                          {% if acc.id != current_user.id %}
+                          <form method="POST" action="{{ url_for('admin_toggle_account', account_id=acc.id) }}">
+                            <button type="submit" class="menu-item">
+                              <svg><use href="#ic-ban"/></svg> {{ "Block Account" if acc.is_active else "Unblock Account" }}
+                            </button>
+                          </form>
+                          {% if acc.active_session_token %}
+                          <form method="POST" action="{{ url_for('admin_kick_account', account_id=acc.id) }}">
+                            <button type="submit" class="menu-item">
+                              <svg><use href="#ic-logout"/></svg> Kick Session
+                            </button>
+                          </form>
+                          {% endif %}
+                          <form method="POST" action="{{ url_for('admin_delete_account', account_id=acc.id) }}" class="js-confirm-form" data-confirm="Delete {{ acc.userid }}?">
+                            <button type="submit" class="menu-item danger">
+                              <svg><use href="#ic-trash"/></svg> Delete User
+                            </button>
+                          </form>
+                          {% endif %}
+                        </div>
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -782,7 +888,7 @@
         <div class="grid-2">
           <div class="card" id="uploadTemplateCard">
             <h2>Add Template (Upload Country PDF)</h2>
-            <p class="desc">Upload any PDF template and assign a Country name. The country will automatically appear in the user navbar dropdown.</p>
+            <p class="desc">Upload any PDF template and assign a Country name. It automatically appears in the user navbar.</p>
             <form method="POST" action="{{ url_for('admin_upload_template') }}" enctype="multipart/form-data">
               <div class="field">
                 <label for="templateCountry">Country Name</label>
@@ -797,16 +903,16 @@
           </div>
 
           <div class="card" id="templatesListCard">
-            <h2>Country PDF Templates ({{ custom_templates | length + 1 }})</h2>
-            <p class="desc">Manage country templates shown in the PDF Editor navbar dropdown.</p>
+            <h2>Country Templates ({{ custom_templates | length + 1 }})</h2>
+            <p class="desc">Manage templates available in the PDF Editor.</p>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Country</th>
-                    <th>Template File</th>
+                    <th>File</th>
                     <th>Fields</th>
-                    <th>Actions</th>
+                    <th style="text-align:right;">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -814,8 +920,12 @@
                     <td><strong>Dubai</strong></td>
                     <td><code>Aesthetic Finishes.pdf</code></td>
                     <td><span class="badge badge-admin">Built-in</span></td>
-                    <td>
-                      <a href="{{ url_for('index', country='dubai') }}" class="btn btn-secondary btn-sm">Open</a>
+                    <td style="text-align:right;">
+                      <div class="actions-inline">
+                        <a href="{{ url_for('index', country='dubai') }}" class="icon-btn" title="Open in Editor">
+                          <svg><use href="#ic-ext"/></svg>
+                        </a>
+                      </div>
                     </td>
                   </tr>
                   {% for tmpl in custom_templates %}
@@ -823,14 +933,26 @@
                     <td><strong>{{ tmpl.country_name }}</strong></td>
                     <td><code>{{ tmpl.original_filename }}</code></td>
                     <td>{{ tmpl.fields | length }}</td>
-                    <td>
-                      <div class="row-actions">
-                        <a href="{{ url_for('admin_template_builder', template_id=tmpl.id) }}" class="btn btn-secondary btn-sm">Configure Fields</a>
-                        <a href="{{ url_for('index', country=tmpl.slug) }}" class="btn btn-secondary btn-sm">Open</a>
-                        <form method="POST" action="{{ url_for('admin_delete_template', template_id=tmpl.id) }}"
-                          onsubmit="return confirm('Delete template {{ tmpl.country_name }}?');">
-                          <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                        </form>
+                    <td style="text-align:right;">
+                      <div class="actions-inline">
+                        <a href="{{ url_for('admin_template_builder', template_id=tmpl.id) }}" class="icon-btn primary" title="Configure Fields">
+                          <svg><use href="#ic-sliders"/></svg>
+                        </a>
+                        <a href="{{ url_for('index', country=tmpl.slug) }}" class="icon-btn" title="Open in Editor">
+                          <svg><use href="#ic-ext"/></svg>
+                        </a>
+                        <div class="more-menu-wrap">
+                          <button type="button" class="icon-btn js-more-btn" title="More actions">
+                            <svg><use href="#ic-more"/></svg>
+                          </button>
+                          <div class="more-menu">
+                            <form method="POST" action="{{ url_for('admin_delete_template', template_id=tmpl.id) }}" class="js-confirm-form" data-confirm="Delete template {{ tmpl.country_name }}?">
+                              <button type="submit" class="menu-item danger">
+                                <svg><use href="#ic-trash"/></svg> Delete Template
+                              </button>
+                            </form>
+                          </div>
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -847,11 +969,11 @@
         <div class="grid-2">
           <div class="card" id="uploadFontCard">
             <h2>Upload Custom Font (.ttf / .otf)</h2>
-            <p class="desc">Optional: if an uploaded PDF uses a rare font that is subsetted, upload its .ttf/.otf file once for a 100% exact match.</p>
+            <p class="desc">Upload rare or subsetted fonts for an exact match during PDF generation.</p>
             <form method="POST" action="{{ url_for('admin_upload_font') }}" enctype="multipart/form-data">
               <div class="field">
-                <label for="customFontName">Font Name (e.g. Arial, Montserrat, Gotham)</label>
-                <input type="text" id="customFontName" name="font_name" placeholder="Exact or family name" required />
+                <label for="customFontName">Font Name</label>
+                <input type="text" id="customFontName" name="font_name" placeholder="e.g. Montserrat, Gotham" required />
               </div>
               <div class="field">
                 <label for="customFontFile">Font File (.ttf or .otf)</label>
@@ -862,31 +984,30 @@
           </div>
 
           <div class="card" id="fontsListCard">
-            <h2>Uploaded Custom Fonts ({{ custom_fonts | length }})</h2>
-            <p class="desc">Automatically matched by name in Auto mode, or selectable per field in Template Builder.</p>
+            <h2>Uploaded Fonts ({{ custom_fonts | length }})</h2>
+            <p class="desc">Automatically matched by name in Auto mode or selectable in Template Builder.</p>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Font Name</th>
                     <th>File</th>
-                    <th>Actions</th>
+                    <th style="text-align:right;">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {% if not custom_fonts %}
-                  <tr>
-                    <td colspan="3" style="color:var(--muted);">No custom fonts uploaded yet.</td>
-                  </tr>
+                  <tr><td colspan="3" style="color:var(--muted);">No custom fonts uploaded yet.</td></tr>
                   {% endif %}
                   {% for cf in custom_fonts %}
                   <tr>
                     <td><strong>{{ cf.name }}</strong></td>
                     <td><code>{{ cf.original_filename }}</code></td>
-                    <td>
-                      <form method="POST" action="{{ url_for('admin_delete_font', font_id=cf.id) }}"
-                        onsubmit="return confirm('Delete font {{ cf.name }}?');">
-                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    <td style="text-align:right;">
+                      <form method="POST" action="{{ url_for('admin_delete_font', font_id=cf.id) }}" class="js-confirm-form" data-confirm="Delete font {{ cf.name }}?" style="display:inline;">
+                        <button type="submit" class="icon-btn danger" title="Delete Font">
+                          <svg><use href="#ic-trash"/></svg>
+                        </button>
                       </form>
                     </td>
                   </tr>
@@ -902,19 +1023,19 @@
       <section class="admin-section {{ 'active' if active_section == 'subscriptions' else '' }}" id="section-subscriptions">
         {% if not smtp_configured %}
         <div class="warn-note">
-          <strong>Email Recovery Notice:</strong> SMTP environment variables (<code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code>) are not configured yet. Recovery requests are safely logged and rate-limited, but emails will not be delivered until SMTP is set.
+          <strong>Email Recovery Notice:</strong> SMTP environment variables are not configured yet. Recovery requests are safely logged and rate-limited.
         </div>
         {% endif %}
 
         <!-- Plan Management -->
         <div class="card" id="planMgmtCard">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div class="card-head">
             <div>
-              <h2 style="margin:0;">Subscription Plans ({{ plans | length }} / {{ max_plans }} max)</h2>
-              <p class="desc" style="margin:4px 0 0;">All pricing cards on the user page load dynamically from here. Existing subscriptions store a snapshot so edits never break history.</p>
+              <h2>Subscription Plans ({{ plans | length }} / {{ max_plans }} max)</h2>
+              <p class="desc" style="margin:2px 0 0;">Pricing cards load dynamically from here. Existing subscriptions preserve snapshots.</p>
             </div>
             {% if plans | length < max_plans %}
-            <button type="button" class="btn btn-primary" onclick="openPlanModal()">+ Add New Plan</button>
+            <button type="button" class="btn btn-primary" id="openAddPlanBtn"><svg><use href="#ic-plus"/></svg> Add Plan</button>
             {% else %}
             <span class="badge badge-pending">Max {{ max_plans }} Plans Reached</span>
             {% endif %}
@@ -922,7 +1043,7 @@
 
           <div class="grid-3">
             {% if not plans %}
-            <p style="color:var(--muted);font-size:13px;">No subscription plans created yet. Click <strong>+ Add New Plan</strong> to create one.</p>
+            <p style="color:var(--muted);font-size:13px;">No plans created yet. Click <strong>Add Plan</strong> to create your first plan.</p>
             {% endif %}
             {% for p in plans %}
             <div class="plan-preview-card {{ 'highlighted' if p.badge else '' }} {{ '' if p.is_active else 'disabled' }}">
@@ -937,15 +1058,19 @@
               <ul style="margin:0 0 12px 16px;padding:0;font-size:12px;color:#475569;flex:1;">
                 {% for feat in p.features %}<li>{{ feat }}</li>{% endfor %}
               </ul>
-              <div class="row-actions">
-                <button type="button" class="btn btn-secondary btn-sm edit-plan-btn"
-                  data-plan='{{ p | tojson }}'>Edit</button>
+              <div class="actions-inline">
+                <button type="button" class="btn btn-secondary btn-sm edit-plan-btn" data-plan='{{ p | tojson }}'>
+                  <svg><use href="#ic-edit"/></svg> Edit
+                </button>
                 <form method="POST" action="{{ url_for('admin_toggle_plan', plan_id=p.id) }}">
-                  <button type="submit" class="btn btn-secondary btn-sm">{{ 'Disable' if p.is_active else 'Enable' }}</button>
+                  <button type="submit" class="icon-btn" title="{{ 'Disable Plan' if p.is_active else 'Enable Plan' }}">
+                    <svg><use href="#ic-power"/></svg>
+                  </button>
                 </form>
-                <form method="POST" action="{{ url_for('admin_delete_plan', plan_id=p.id) }}"
-                  onsubmit="return confirm('Delete plan {{ p.name }}? (Blocked automatically if records reference it.)');">
-                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                <form method="POST" action="{{ url_for('admin_delete_plan', plan_id=p.id) }}" class="js-confirm-form" data-confirm="Delete plan {{ p.name }}?">
+                  <button type="submit" class="icon-btn danger" title="Delete Plan">
+                    <svg><use href="#ic-trash"/></svg>
+                  </button>
                 </form>
               </div>
             </div>
@@ -953,57 +1078,25 @@
           </div>
         </div>
 
-        <!-- Trial & Payment Settings -->
-        <div class="card" id="paymentSettingsCard">
-          <h2>Free Trial &amp; Payment Settings</h2>
-          <p class="desc">Configure the automatic free trial duration for new registrations and the payment details shown to users.</p>
-          <form method="POST" action="{{ url_for('admin_save_settings') }}">
-            <div class="grid-2" style="margin-bottom:0;">
-              <div class="field">
-                <label for="trialHours">Default Free Trial Duration (hours, 0 to disable)</label>
-                <input type="number" step="0.5" min="0" max="720" id="trialHours" name="trial_duration_hours" value="{{ settings.trial_duration_hours }}" required />
-              </div>
-              <div class="field">
-                <label for="defaultCurrency">Default Currency</label>
-                <input type="text" id="defaultCurrency" name="currency" value="{{ settings.currency }}" placeholder="BDT, USD..." required />
-              </div>
-              <div class="field">
-                <label for="paymentPhone">Payment Receiving Phone Number</label>
-                <input type="text" id="paymentPhone" name="payment_phone" value="{{ settings.payment_phone }}" placeholder="e.g. 01XXXXXXXXX" />
-              </div>
-              <div class="field">
-                <label for="paymentMethods">Supported Payment Methods</label>
-                <input type="text" id="paymentMethods" name="payment_methods" value="{{ settings.payment_methods }}" placeholder="e.g. bKash, Nagad, Rocket" />
-              </div>
-            </div>
-            <div class="field">
-              <label for="paymentInstructions">Payment Instructions</label>
-              <textarea id="paymentInstructions" name="payment_instructions" rows="2">{{ settings.payment_instructions }}</textarea>
-            </div>
-            <div class="field">
-              <label for="paymentExtra">Other Payment Details (Optional)</label>
-              <textarea id="paymentExtra" name="payment_extra_details" rows="2">{{ settings.payment_extra_details }}</textarea>
-            </div>
-            <button type="submit" class="btn btn-primary">Save Settings</button>
-          </form>
-        </div>
-
         <!-- Payment Verification Queue -->
         <div class="card" id="paymentQueueCard">
-          <h2>Payment Submissions &amp; Verification</h2>
-          <p class="desc">A subscription only activates after an admin verifies the payment submission.</p>
-
-          <form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-bar">
-            <input type="hidden" name="section" value="subscriptions" />
-            <input type="text" name="pay_search" value="{{ pay_search }}" placeholder="Search username, email, TXID, phone..." style="min-width:240px;" />
-            <select name="pay_status">
-              <option value="">All Statuses</option>
-              <option value="pending" {{ 'selected' if pay_status == 'pending' else '' }}>Pending</option>
-              <option value="verified" {{ 'selected' if pay_status == 'verified' else '' }}>Verified</option>
-              <option value="rejected" {{ 'selected' if pay_status == 'rejected' else '' }}>Rejected</option>
-            </select>
-            <button type="submit" class="btn btn-secondary">Filter</button>
-          </form>
+          <div class="card-head">
+            <div>
+              <h2>Payment Verification</h2>
+              <p class="desc" style="margin:2px 0 0;">Verify pending TXIDs to activate subscriptions atomically.</p>
+            </div>
+            <form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-bar" style="margin:0;">
+              <input type="hidden" name="section" value="subscriptions" />
+              <input type="text" name="pay_search" value="{{ pay_search }}" class="search-input" placeholder="Search user, TXID, phone..." />
+              <select name="pay_status" style="padding:7px 10px;border:1px solid var(--border-strong);border-radius:8px;font-size:12.5px;">
+                <option value="">All Statuses</option>
+                <option value="pending" {{ 'selected' if pay_status == 'pending' else '' }}>Pending</option>
+                <option value="verified" {{ 'selected' if pay_status == 'verified' else '' }}>Verified</option>
+                <option value="rejected" {{ 'selected' if pay_status == 'rejected' else '' }}>Rejected</option>
+              </select>
+              <button type="submit" class="btn btn-secondary">Filter</button>
+            </form>
+          </div>
 
           <div class="table-wrap">
             <table>
@@ -1014,9 +1107,9 @@
                   <th>Amount</th>
                   <th>TXID</th>
                   <th>Phone</th>
-                  <th>Submitted</th>
+                  <th>Date</th>
                   <th>Status</th>
-                  <th>Actions</th>
+                  <th style="text-align:right;">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1025,10 +1118,7 @@
                 {% endif %}
                 {% for pay in payments %}
                 <tr>
-                  <td>
-                    <strong>{{ pay.userid }}</strong><br />
-                    <span style="font-size:11px;color:var(--muted);">{{ pay.user_email }}</span>
-                  </td>
+                  <td><strong>{{ pay.userid }}</strong><div style="font-size:11px;color:var(--muted);">{{ pay.user_email }}</div></td>
                   <td>{{ pay.plan_name }}<div style="font-size:11px;color:var(--muted);">{{ pay.duration_days }}d</div></td>
                   <td>{{ pay.currency }} {{ '%.0f' | format(pay.amount) if pay.amount == pay.amount|int else '%.2f' | format(pay.amount) }}</td>
                   <td><code>{{ pay.txid }}</code></td>
@@ -1036,21 +1126,23 @@
                   <td>{{ pay.created_at | datetime_fmt }}</td>
                   <td>
                     <span class="badge badge-{{ pay.status }}">{{ pay.status | title }}</span>
-                    {% if pay.rejection_reason %}
-                    <div style="font-size:11px;color:#991b1b;">{{ pay.rejection_reason }}</div>
-                    {% endif %}
+                    {% if pay.rejection_reason %}<div style="font-size:11px;color:#991b1b;">{{ pay.rejection_reason }}</div>{% endif %}
                   </td>
-                  <td>
+                  <td style="text-align:right;">
                     {% if pay.status == 'pending' %}
-                    <div class="row-actions">
+                    <div class="actions-inline">
                       <form method="POST" action="{{ url_for('admin_verify_payment', payment_id=pay.id) }}">
-                        <button type="submit" class="btn btn-success btn-sm">Verify &amp; Activate</button>
+                        <button type="submit" class="icon-btn success" title="Verify &amp; Activate">
+                          <svg><use href="#ic-check"/></svg>
+                        </button>
                       </form>
-                      <button type="button" class="btn btn-danger btn-sm js-reject-btn"
-                        data-payment-id="{{ pay.id }}" data-txid="{{ pay.txid }}">Reject</button>
+                      <button type="button" class="icon-btn danger js-reject-btn" title="Reject Payment"
+                        data-payment-id="{{ pay.id }}" data-txid="{{ pay.txid }}">
+                        <svg><use href="#ic-x"/></svg>
+                      </button>
                     </div>
                     {% else %}
-                    <span style="font-size:11px;color:var(--muted);">Reviewed {{ pay.reviewed_at | datetime_fmt }}</span>
+                    <span style="font-size:11px;color:var(--muted);">{{ pay.reviewed_at | datetime_fmt }}</span>
                     {% endif %}
                   </td>
                 </tr>
@@ -1060,10 +1152,45 @@
           </div>
         </div>
 
+        <!-- Trial & Payment Settings -->
+        <div class="card" id="paymentSettingsCard">
+          <h2>Trial &amp; Payment Settings</h2>
+          <p class="desc">Configure free trial hours for new signups and payment instructions shown to users.</p>
+          <form method="POST" action="{{ url_for('admin_save_settings') }}">
+            <div class="grid-2" style="margin-bottom:0;">
+              <div class="field">
+                <label for="trialHours">Free Trial Duration (hours, 0 to disable)</label>
+                <input type="number" step="0.5" min="0" max="720" id="trialHours" name="trial_duration_hours" value="{{ settings.trial_duration_hours }}" required />
+              </div>
+              <div class="field">
+                <label for="defaultCurrency">Default Currency</label>
+                <input type="text" id="defaultCurrency" name="currency" value="{{ settings.currency }}" required />
+              </div>
+              <div class="field">
+                <label for="paymentPhone">Payment Receiving Number</label>
+                <input type="text" id="paymentPhone" name="payment_phone" value="{{ settings.payment_phone }}" placeholder="01XXXXXXXXX" />
+              </div>
+              <div class="field">
+                <label for="paymentMethods">Supported Methods</label>
+                <input type="text" id="paymentMethods" name="payment_methods" value="{{ settings.payment_methods }}" placeholder="bKash, Nagad, Rocket" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="paymentInstructions">Payment Instructions</label>
+              <textarea id="paymentInstructions" name="payment_instructions" rows="2">{{ settings.payment_instructions }}</textarea>
+            </div>
+            <div class="field">
+              <label for="paymentExtra">Other Details (Optional)</label>
+              <textarea id="paymentExtra" name="payment_extra_details" rows="2">{{ settings.payment_extra_details }}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+          </form>
+        </div>
+
         <!-- Subscription History -->
         <div class="card" id="subHistoryCard">
           <h2>Subscription History ({{ all_subscriptions | length }})</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" style="margin-top:10px;">
             <table>
               <thead>
                 <tr>
@@ -1072,7 +1199,7 @@
                   <th>Source</th>
                   <th>Expires</th>
                   <th>Status</th>
-                  <th>Update Status</th>
+                  <th style="text-align:right;">Update</th>
                 </tr>
               </thead>
               <tbody>
@@ -1084,17 +1211,14 @@
                   <td><strong>{{ s.userid }}</strong><div style="font-size:11px;color:var(--muted);">{{ s.user_email }}</div></td>
                   <td>
                     <strong>{{ s.plan_name }}</strong>
-                    <div style="font-size:11px;color:var(--muted);">
-                      {{ s.plan_currency }} {{ '%.0f' | format(s.plan_price) if s.plan_price == s.plan_price|int else '%.2f' | format(s.plan_price) }}
-                      {% if s.duration_days %} • {{ s.duration_days }}d{% endif %}
-                    </div>
+                    <div style="font-size:11px;color:var(--muted);">{{ s.plan_currency }} {{ '%.0f' | format(s.plan_price) if s.plan_price == s.plan_price|int else '%.2f' | format(s.plan_price) }}{% if s.duration_days %} • {{ s.duration_days }}d{% endif %}</div>
                   </td>
                   <td><span class="badge badge-user">{{ 'Trial' if s.is_trial else (s.source | title) }}</span></td>
                   <td>{{ s.expires_at | datetime_fmt }}</td>
                   <td><span class="badge badge-{{ s.status }}">{{ s.status | title }}</span></td>
-                  <td>
-                    <form method="POST" action="{{ url_for('admin_set_sub_status', sub_id=s.id) }}" style="display:flex;gap:5px;align-items:center;">
-                      <select name="status" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:11px;">
+                  <td style="text-align:right;">
+                    <form method="POST" action="{{ url_for('admin_set_sub_status', sub_id=s.id) }}" class="actions-inline" style="justify-content:flex-end;">
+                      <select name="status" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:6px;font-size:11px;">
                         {% for st in ['active', 'suspended', 'expired', 'pending', 'rejected'] %}
                         <option value="{{ st }}" {{ 'selected' if s.status == st else '' }}>{{ st | title }}</option>
                         {% endfor %}
@@ -1112,51 +1236,61 @@
     </main>
   </div>
 
+  <!-- Add User Modal -->
+  <div class="modal-backdrop" id="addUserModal">
+    <div class="modal-card" style="max-width:440px;">
+      <h3>Add New User</h3>
+      <form method="POST" action="{{ url_for('admin_create_account') }}">
+        <input type="hidden" name="role" value="user" />
+        <div class="field"><label for="userName">Name</label><input type="text" id="userName" name="name" placeholder="Full name" required /></div>
+        <div class="field"><label for="userEmail">Email</label><input type="email" id="userEmail" name="email" placeholder="user@company.com" required /></div>
+        <div class="field"><label for="userUserid">User ID</label><input type="text" id="userUserid" name="userid" placeholder="e.g. client_01" required /></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-secondary js-close-modal" data-modal="addUserModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create User &amp; Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Admin Modal -->
+  <div class="modal-backdrop" id="addAdminModal">
+    <div class="modal-card" style="max-width:440px;">
+      <h3>Add New Admin</h3>
+      <form method="POST" action="{{ url_for('admin_create_account') }}">
+        <input type="hidden" name="role" value="admin" />
+        <div class="field"><label for="adminName">Name</label><input type="text" id="adminName" name="name" placeholder="Full name" required /></div>
+        <div class="field"><label for="adminEmail">Email</label><input type="email" id="adminEmail" name="email" placeholder="admin@company.com" required /></div>
+        <div class="field"><label for="adminUserid">User ID</label><input type="text" id="adminUserid" name="userid" placeholder="e.g. admin_rahim" required /></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-secondary js-close-modal" data-modal="addAdminModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Admin &amp; Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Add / Edit Plan Modal -->
   <div class="modal-backdrop" id="planModal">
     <div class="modal-card">
       <h3 id="planModalTitle">Add Subscription Plan</h3>
       <form method="POST" id="planForm" action="{{ url_for('admin_create_plan') }}">
         <div class="grid-2" style="margin-bottom:0;">
-          <div class="field">
-            <label for="pName">Plan Name</label>
-            <input type="text" id="pName" name="name" required placeholder="e.g. Monthly Pro" />
-          </div>
-          <div class="field">
-            <label for="pBadge">Optional Badge</label>
-            <input type="text" id="pBadge" name="badge" placeholder="e.g. Popular, Best Value" />
-          </div>
-          <div class="field">
-            <label for="pPrice">Price</label>
-            <input type="number" step="0.01" min="0" id="pPrice" name="price" required />
-          </div>
-          <div class="field">
-            <label for="pCurrency">Currency</label>
-            <input type="text" id="pCurrency" name="currency" value="{{ settings.currency }}" required />
-          </div>
-          <div class="field">
-            <label for="pDuration">Duration (days)</label>
-            <input type="number" min="1" id="pDuration" name="duration_days" value="30" required />
-          </div>
-          <div class="field">
-            <label for="pOrder">Display Order</label>
-            <input type="number" min="1" id="pOrder" name="display_order" value="{{ (plans | length) + 1 }}" />
-          </div>
+          <div class="field"><label for="pName">Plan Name</label><input type="text" id="pName" name="name" required placeholder="e.g. Monthly Pro" /></div>
+          <div class="field"><label for="pBadge">Optional Badge</label><input type="text" id="pBadge" name="badge" placeholder="Popular, Best Value" /></div>
+          <div class="field"><label for="pPrice">Price</label><input type="number" step="0.01" min="0" id="pPrice" name="price" required /></div>
+          <div class="field"><label for="pCurrency">Currency</label><input type="text" id="pCurrency" name="currency" value="{{ settings.currency }}" required /></div>
+          <div class="field"><label for="pDuration">Duration (days)</label><input type="number" min="1" id="pDuration" name="duration_days" value="30" required /></div>
+          <div class="field"><label for="pOrder">Display Order</label><input type="number" min="1" id="pOrder" name="display_order" value="{{ (plans | length) + 1 }}" /></div>
         </div>
-        <div class="field">
-          <label for="pDesc">Short Description</label>
-          <input type="text" id="pDesc" name="description" placeholder="Short summary shown on the card" />
-        </div>
-        <div class="field">
-          <label for="pFeatures">Features / Benefits (one per line)</label>
-          <textarea id="pFeatures" name="features" rows="4" placeholder="Unlimited PDF downloads&#10;All country templates&#10;Priority support"></textarea>
-        </div>
+        <div class="field"><label for="pDesc">Short Description</label><input type="text" id="pDesc" name="description" /></div>
+        <div class="field"><label for="pFeatures">Features (one per line)</label><textarea id="pFeatures" name="features" rows="4"></textarea></div>
         <div class="field" style="display:flex;align-items:center;gap:8px;">
           <input type="checkbox" id="pActive" name="is_active" checked style="width:auto;" />
           <label for="pActive" style="margin:0;">Active (visible to users)</label>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
-          <button type="button" class="btn btn-secondary" onclick="closeModal('planModal')">Cancel</button>
+          <button type="button" class="btn btn-secondary js-close-modal" data-modal="planModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Save Plan</button>
         </div>
       </form>
@@ -1169,12 +1303,9 @@
       <h3>Reject Payment</h3>
       <p style="font-size:13px;color:var(--muted);margin-top:0;">TXID: <code id="rejectTxidText"></code></p>
       <form method="POST" id="rejectForm">
-        <div class="field">
-          <label for="rejectReason">Rejection Reason (Optional)</label>
-          <textarea id="rejectReason" name="reason" rows="3" placeholder="e.g. Invalid TXID or amount mismatch"></textarea>
-        </div>
+        <div class="field"><label for="rejectReason">Rejection Reason (Optional)</label><textarea id="rejectReason" name="reason" rows="3"></textarea></div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button type="button" class="btn btn-secondary" onclick="closeModal('rejectModal')">Cancel</button>
+          <button type="button" class="btn btn-secondary js-close-modal" data-modal="rejectModal">Cancel</button>
           <button type="submit" class="btn btn-danger">Confirm Reject</button>
         </div>
       </form>
@@ -1183,44 +1314,38 @@
 
   <!-- User Subscription Control Modal -->
   <div class="modal-backdrop" id="subControlModal">
-    <div class="modal-card" style="max-width:480px;">
+    <div class="modal-card" style="max-width:460px;">
       <h3>Manage Subscription: <code id="subModalUser"></code></h3>
-
       <form method="POST" action="{{ url_for('admin_manual_activate_sub') }}" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;">
         <input type="hidden" name="account_id" id="actAccountId" />
-        <strong style="font-size:13px;display:block;margin-bottom:8px;">Manually Activate Subscription</strong>
+        <strong style="font-size:13px;display:block;margin-bottom:8px;">Manually Activate</strong>
         <div class="grid-2" style="margin-bottom:8px;">
-          <div class="field" style="margin:0;">
-            <label for="actDays">Days</label>
-            <input type="number" id="actDays" name="duration_days" min="1" max="3650" value="30" required />
-          </div>
+          <div class="field" style="margin:0;"><label for="actDays">Days</label><input type="number" id="actDays" name="duration_days" min="1" max="3650" value="30" required /></div>
           <div class="field" style="margin:0;">
             <label for="actPlan">Plan (Optional)</label>
             <select id="actPlan" name="plan_id">
               <option value="">Custom Manual Plan</option>
-              {% for p in plans %}
-              <option value="{{ p.id }}">{{ p.name }} ({{ p.duration_days }}d)</option>
-              {% endfor %}
+              {% for p in plans %}<option value="{{ p.id }}">{{ p.name }} ({{ p.duration_days }}d)</option>{% endfor %}
             </select>
           </div>
         </div>
-        <button type="submit" class="btn btn-success">Activate Now</button>
+        <button type="submit" class="btn btn-success"><svg><use href="#ic-check"/></svg> Activate Now</button>
       </form>
 
       <form method="POST" action="{{ url_for('admin_extend_sub') }}" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;">
         <input type="hidden" name="account_id" id="extAccountId" />
         <strong style="font-size:13px;display:block;margin-bottom:8px;">Extend Active Subscription</strong>
         <div style="display:flex;gap:8px;align-items:center;">
-          <input type="number" name="extra_days" min="1" max="3650" value="30" style="width:110px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;" required />
+          <input type="number" name="extra_days" min="1" max="3650" value="30" style="width:100px;padding:7px 9px;border:1px solid var(--border-strong);border-radius:8px;" required />
           <span style="font-size:12px;color:var(--muted);">extra days</span>
           <button type="submit" class="btn btn-primary btn-sm">Extend</button>
         </div>
       </form>
 
-      <form method="POST" action="{{ url_for('admin_suspend_sub') }}" onsubmit="return confirm('Suspend all active subscriptions for this user?');">
+      <form method="POST" action="{{ url_for('admin_suspend_sub') }}" class="js-confirm-form" data-confirm="Suspend all active subscriptions for this user?">
         <input type="hidden" name="account_id" id="susAccountId" />
-        <button type="submit" class="btn btn-danger">Suspend Active Subscription</button>
-        <button type="button" class="btn btn-secondary" style="float:right;" onclick="closeModal('subControlModal')">Close</button>
+        <button type="submit" class="btn btn-danger"><svg><use href="#ic-ban"/></svg> Suspend Active</button>
+        <button type="button" class="btn btn-secondary js-close-modal" data-modal="subControlModal" style="float:right;">Close</button>
       </form>
     </div>
   </div>
@@ -1229,26 +1354,27 @@
   <div class="modal-backdrop" id="historyModal">
     <div class="modal-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;">User Subscription &amp; Payment History</h3>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('historyModal')">Close</button>
+        <h3 style="margin:0;">User History</h3>
+        <button type="button" class="btn btn-secondary btn-sm js-close-modal" data-modal="historyModal">Close</button>
       </div>
       <div id="historyBody" style="font-size:13px;color:var(--muted);">Loading...</div>
     </div>
   </div>
 
   <script>
-    function copyText(val, btn) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(val).then(() => {
-          const prev = btn.textContent;
-          btn.textContent = "Copied!";
-          setTimeout(() => (btn.textContent = prev), 1200);
-        });
-      }
+    function closeAllMoreMenus() {
+      document.querySelectorAll(".more-menu.open").forEach((m) => m.classList.remove("open"));
+    }
+
+    function openModal(id) {
+      closeAllMoreMenus();
+      const el = document.getElementById(id);
+      if (el) el.classList.add("open");
     }
 
     function closeModal(id) {
-      document.getElementById(id).classList.remove("open");
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("open");
     }
 
     function switchSection(sec) {
@@ -1263,42 +1389,43 @@
     document.querySelectorAll(".nav-menu-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const menu = btn.closest(".nav-menu-item");
-        const target = btn.dataset.target;
         const alreadyOpen = menu.classList.contains("open");
-        switchSection(target);
+        switchSection(btn.dataset.target);
         if (alreadyOpen) menu.classList.toggle("open");
       });
     });
 
     document.querySelectorAll(".nav-sub-link").forEach((lnk) => {
       lnk.addEventListener("click", () => {
-        switchSection(lnk.dataset.jump);
+        if (lnk.dataset.jump) switchSection(lnk.dataset.jump);
+        if (lnk.dataset.openModal) openModal(lnk.dataset.openModal);
       });
     });
 
-    // Live user search
     const userSearchInput = document.getElementById("userSearchInput");
     if (userSearchInput) {
       userSearchInput.addEventListener("input", () => {
         const q = userSearchInput.value.trim().toLowerCase();
         document.querySelectorAll("#usersTable tbody tr").forEach((tr) => {
-          const hay = tr.dataset.search || "";
-          tr.style.display = !q || hay.includes(q) ? "" : "none";
+          tr.style.display = !q || (tr.dataset.search || "").includes(q) ? "" : "none";
         });
       });
     }
 
-    function openPlanModal() {
-      document.getElementById("planModalTitle").textContent = "Add Subscription Plan";
-      document.getElementById("planForm").action = "/admin/plans";
-      document.getElementById("pName").value = "";
-      document.getElementById("pBadge").value = "";
-      document.getElementById("pPrice").value = "";
-      document.getElementById("pDuration").value = "30";
-      document.getElementById("pDesc").value = "";
-      document.getElementById("pFeatures").value = "";
-      document.getElementById("pActive").checked = true;
-      document.getElementById("planModal").classList.add("open");
+    const openAddPlanBtn = document.getElementById("openAddPlanBtn");
+    if (openAddPlanBtn) {
+      openAddPlanBtn.addEventListener("click", () => {
+        document.getElementById("planModalTitle").textContent = "Add Subscription Plan";
+        document.getElementById("planForm").action = "/admin/plans";
+        document.getElementById("pName").value = "";
+        document.getElementById("pBadge").value = "";
+        document.getElementById("pPrice").value = "";
+        document.getElementById("pDuration").value = "30";
+        document.getElementById("pDesc").value = "";
+        document.getElementById("pFeatures").value = "";
+        document.getElementById("pActive").checked = true;
+        openModal("planModal");
+      });
     }
 
     document.querySelectorAll(".edit-plan-btn").forEach((btn) => {
@@ -1315,35 +1442,22 @@
         document.getElementById("pDesc").value = p.description || "";
         document.getElementById("pFeatures").value = Array.isArray(p.features) ? p.features.join("\n") : "";
         document.getElementById("pActive").checked = Boolean(p.is_active);
-        document.getElementById("planModal").classList.add("open");
+        openModal("planModal");
       });
     });
 
-    function openRejectModal(payId, txid) {
-      document.getElementById("rejectTxidText").textContent = txid;
-      document.getElementById("rejectForm").action = "/admin/payments/" + payId + "/reject";
-      document.getElementById("rejectReason").value = "";
-      document.getElementById("rejectModal").classList.add("open");
-    }
-
-    function openSubControlModal(accountId, userid) {
-      document.getElementById("subModalUser").textContent = userid;
-      document.getElementById("actAccountId").value = accountId;
-      document.getElementById("extAccountId").value = accountId;
-      document.getElementById("susAccountId").value = accountId;
-      document.getElementById("subControlModal").classList.add("open");
-    }
-
     function fmtTs(ts) {
       if (!ts) return "—";
-      const d = new Date(ts * 1000);
-      return d.toISOString().slice(0, 16).replace("T", " ");
+      return new Date(ts * 1000).toISOString().slice(0, 16).replace("T", " ");
     }
 
+    let historyBusy = false;
     async function openHistoryModal(accountId) {
+      if (historyBusy) return;
+      historyBusy = true;
       const body = document.getElementById("historyBody");
       body.textContent = "Loading...";
-      document.getElementById("historyModal").classList.add("open");
+      openModal("historyModal");
       try {
         const res = await fetch("/api/admin/users/" + accountId + "/history", {
           headers: { "X-Tab-Id": getClientId() },
@@ -1356,7 +1470,7 @@
         const a = data.account;
         const sum = data.summary;
         let html = `<div style="margin-bottom:12px;color:#0f172a;">
-          <strong>${a.name}</strong> (<code>${a.userid}</code>) • ${a.email} ${a.phone ? "• " + a.phone : ""}<br/>
+          <strong>${a.name}</strong> (<code>${a.userid}</code>) • ${a.email}${a.phone ? " • " + a.phone : ""}<br/>
           Current: <span class="badge badge-${sum.status}">${sum.status_label}</span> ${sum.plan_name} (${sum.remaining_text})
         </div>`;
         html += `<h4 style="margin:10px 0 6px;color:#0f172a;">Subscriptions (${data.subscriptions.length})</h4>`;
@@ -1382,13 +1496,49 @@
         body.innerHTML = html;
       } catch (_) {
         body.textContent = "Network error loading history.";
+      } finally {
+        historyBusy = false;
       }
     }
 
+    // Delegated click handler for all iconic actions, 3-dot menus, modals & copy buttons
     document.addEventListener("click", (e) => {
+      const moreBtn = e.target.closest(".js-more-btn");
+      if (moreBtn) {
+        e.stopPropagation();
+        const menu = moreBtn.parentElement.querySelector(".more-menu");
+        const wasOpen = menu.classList.contains("open");
+        closeAllMoreMenus();
+        if (!wasOpen) menu.classList.add("open");
+        return;
+      }
+      if (!e.target.closest(".more-menu")) closeAllMoreMenus();
+
+      const openBtn = e.target.closest("[data-open-modal]");
+      if (openBtn && openBtn.tagName === "BUTTON") {
+        openModal(openBtn.dataset.openModal);
+        return;
+      }
+      const closeBtn = e.target.closest(".js-close-modal");
+      if (closeBtn) {
+        closeModal(closeBtn.dataset.modal);
+        return;
+      }
+      const copyBtn = e.target.closest(".js-copy-btn");
+      if (copyBtn && navigator.clipboard) {
+        navigator.clipboard.writeText(copyBtn.dataset.copy || "").then(() => {
+          copyBtn.style.borderColor = "#10b981";
+          setTimeout(() => (copyBtn.style.borderColor = ""), 900);
+        });
+        return;
+      }
       const subBtn = e.target.closest(".js-sub-control-btn");
       if (subBtn) {
-        openSubControlModal(Number(subBtn.dataset.accountId), subBtn.dataset.userid || "");
+        document.getElementById("subModalUser").textContent = subBtn.dataset.userid || "";
+        document.getElementById("actAccountId").value = subBtn.dataset.accountId;
+        document.getElementById("extAccountId").value = subBtn.dataset.accountId;
+        document.getElementById("susAccountId").value = subBtn.dataset.accountId;
+        openModal("subControlModal");
         return;
       }
       const histBtn = e.target.closest(".js-history-btn");
@@ -1398,7 +1548,24 @@
       }
       const rejBtn = e.target.closest(".js-reject-btn");
       if (rejBtn) {
-        openRejectModal(Number(rejBtn.dataset.paymentId), rejBtn.dataset.txid || "");
+        document.getElementById("rejectTxidText").textContent = rejBtn.dataset.txid || "";
+        document.getElementById("rejectForm").action = "/admin/payments/" + rejBtn.dataset.paymentId + "/reject";
+        document.getElementById("rejectReason").value = "";
+        openModal("rejectModal");
+      }
+    });
+
+    document.addEventListener("submit", (e) => {
+      const form = e.target.closest(".js-confirm-form");
+      if (form && !confirm(form.dataset.confirm || "Are you sure?")) {
+        e.preventDefault();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeAllMoreMenus();
+        document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
       }
     });
 
@@ -1414,16 +1581,20 @@
       return id;
     }
 
-    async function sendHeartbeat() {
+    let hbInFlight = false;
+    let lastHbAt = 0;
+
+    async function sendHeartbeat(force = false) {
+      const now = Date.now();
+      if (hbInFlight || (!force && now - lastHbAt < 8000)) return true;
+      hbInFlight = true;
       try {
         const res = await fetch("/api/heartbeat", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Tab-Id": getClientId(),
-          },
+          headers: { "Content-Type": "application/json", "X-Tab-Id": getClientId() },
           body: JSON.stringify({ client_id: getClientId() }),
         });
+        lastHbAt = Date.now();
         if (res.status === 401) {
           const data = await res.json().catch(() => ({}));
           window.location.replace(data.redirect || "/login");
@@ -1432,31 +1603,30 @@
         if (!res.ok) return false;
         const data = await res.json();
         const n = Math.max(1, Number(data.active_users) || 1);
-        activeUsersText.textContent = n + (n === 1 ? " Active User" : " Active Users");
+        activeUsersText.textContent = n + " Active";
         return true;
       } catch (_) {
         return false;
+      } finally {
+        hbInFlight = false;
       }
     }
 
     window.addEventListener("pagehide", () => {
       if (navigator.sendBeacon) {
-        const blob = new Blob(
-          [JSON.stringify({ client_id: getClientId() })],
-          { type: "application/json" }
+        navigator.sendBeacon(
+          "/api/leave",
+          new Blob([JSON.stringify({ client_id: getClientId() })], { type: "application/json" })
         );
-        navigator.sendBeacon("/api/leave", blob);
       }
     });
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        sendHeartbeat();
-      }
+      if (document.visibilityState === "visible") sendHeartbeat();
     });
 
     (async function initAdminPage() {
-      const ok = await sendHeartbeat();
+      const ok = await sendHeartbeat(true);
       if (!ok) return;
       document.body.style.visibility = "visible";
       setInterval(sendHeartbeat, 15000);

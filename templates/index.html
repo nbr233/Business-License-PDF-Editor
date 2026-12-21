@@ -838,62 +838,76 @@
     }
 
     let previewBusy = false;
-let previewDirty = false;
+    let previewDirty = false;
+    let lastPreviewKey = "";
 
-async function refreshPreview() {
-  if (previewBusy) { previewDirty = true; return; }
-  previewBusy = true;
-  els.previewStatus.textContent = "Updating preview...";
-  const ctl = new AbortController();
-  const killer = setTimeout(() => ctl.abort(), 45000);
-  try {
-    do {
-      previewDirty = false;
-      const res = await fetch(`/api/preview?page=${currentPage}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Tab-Id": getClientId() },
-        body: JSON.stringify(getPayload()),
-        signal: ctl.signal,
-      });
-      if (await handleUnauthorized(res)) return;
-      if (!res.ok) throw new Error("Preview failed");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-      currentBlobUrl = url;
-      els.previewImage.src = url;
-    } while (previewDirty);
-    els.previewStatus.textContent = `Page ${currentPage + 1} of ${TOTAL_PAGES} • Synced`;
-  } catch (err) {
-    els.previewStatus.textContent = "Preview error";
-  } finally {
-    clearTimeout(killer);
-    previewBusy = false;
-  }
-}
+    async function refreshPreview(force = false) {
+      if (previewBusy) { previewDirty = true; return; }
+      const payload = getPayload();
+      const key = currentPage + "|" + JSON.stringify(payload);
+      if (!force && key === lastPreviewKey) return;
+      previewBusy = true;
+      els.previewStatus.textContent = "Updating preview...";
+      const ctl = new AbortController();
+      const killer = setTimeout(() => ctl.abort(), 45000);
+      try {
+        do {
+          previewDirty = false;
+          const curPayload = getPayload();
+          const curKey = currentPage + "|" + JSON.stringify(curPayload);
+          const res = await fetch(`/api/preview?page=${currentPage}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Tab-Id": getClientId() },
+            body: JSON.stringify(curPayload),
+            signal: ctl.signal,
+          });
+          if (await handleUnauthorized(res)) return;
+          if (!res.ok) throw new Error("Preview failed");
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+          currentBlobUrl = url;
+          els.previewImage.src = url;
+          lastPreviewKey = curKey;
+        } while (previewDirty);
+        els.previewStatus.textContent = `Page ${currentPage + 1} of ${TOTAL_PAGES} • Synced`;
+      } catch (err) {
+        els.previewStatus.textContent = "Preview error";
+      } finally {
+        clearTimeout(killer);
+        previewBusy = false;
+      }
+    }
 
     function schedulePreview() {
       updateFilenameHint();
       clearTimeout(previewTimer);
-      previewTimer = setTimeout(refreshPreview, 450);
+      previewTimer = setTimeout(refreshPreview, 380);
     }
 
+    let randBusy = false;
     async function randomizeFields(which) {
-      const res = await fetch("/api/randomize", {
-        headers: { "X-Tab-Id": getClientId() },
-      });
-      if (await handleUnauthorized(res)) return;
-      const data = await res.json();
-      if (which === "all" || which === "license") {
-        els.licenseNumber.value = data.license_number;
+      if (randBusy) return;
+      randBusy = true;
+      try {
+        const res = await fetch("/api/randomize", {
+          headers: { "X-Tab-Id": getClientId() },
+        });
+        if (await handleUnauthorized(res)) return;
+        const data = await res.json();
+        if (which === "all" || which === "license") {
+          els.licenseNumber.value = data.license_number;
+        }
+        if (which === "all" || which === "tax") {
+          els.taxRegistration.value = data.tax_registration;
+        }
+        if (which === "all" || which === "manager") {
+          els.managerName.value = data.manager_name;
+        }
+        refreshPreview();
+      } finally {
+        randBusy = false;
       }
-      if (which === "all" || which === "tax") {
-        els.taxRegistration.value = data.tax_registration;
-      }
-      if (which === "all" || which === "manager") {
-        els.managerName.value = data.manager_name;
-      }
-      refreshPreview();
     }
 
     async function downloadPdf() {
@@ -1099,7 +1113,13 @@ async function refreshPreview() {
       activeUsersText.textContent = n + (n === 1 ? " Active User" : " Active Users");
     }
 
-    async function sendHeartbeat() {
+    let hbInFlight = false;
+    let lastHbAt = 0;
+
+    async function sendHeartbeat(force = false) {
+      const now = Date.now();
+      if (hbInFlight || (!force && now - lastHbAt < 8000)) return true;
+      hbInFlight = true;
       try {
         const res = await fetch("/api/heartbeat", {
           method: "POST",
@@ -1109,6 +1129,7 @@ async function refreshPreview() {
           },
           body: JSON.stringify({ client_id: getClientId() }),
         });
+        lastHbAt = Date.now();
         if (await handleUnauthorized(res)) return false;
         if (!res.ok) return false;
         const data = await res.json();
@@ -1116,6 +1137,8 @@ async function refreshPreview() {
         return true;
       } catch (_) {
         return false;
+      } finally {
+        hbInFlight = false;
       }
     }
 

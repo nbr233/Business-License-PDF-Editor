@@ -930,6 +930,7 @@ def admin_upload_font():
             original_filename=font_file.filename,
             font_bytes=font_bytes,
         )
+        _clear_preview_caches()
         flash(f"Uploaded custom font '{font_name}'.", "success")
     except Exception as exc:
         flash(f"Invalid font file: {exc}", "error")
@@ -940,6 +941,7 @@ def admin_upload_font():
 @login_required(admin_only=True)
 def admin_delete_font(font_id: int):
     delete_custom_font(font_id)
+    _clear_preview_caches()
     flash("Custom font deleted.", "success")
     return redirect(url_for("admin_dashboard"))
 
@@ -1032,6 +1034,7 @@ def api_admin_save_template(template_id: int):
             country_name=country_name,
             fields_config=fields,
         )
+        _clear_preview_caches()
         return jsonify({"ok": True, "template": updated})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
@@ -1041,6 +1044,7 @@ def api_admin_save_template(template_id: int):
 @login_required(admin_only=True)
 def admin_delete_template(template_id: int):
     delete_custom_template(template_id)
+    _clear_preview_caches()
     flash("Template deleted.", "success")
     return redirect(url_for("admin_dashboard"))
 
@@ -1186,38 +1190,77 @@ def api_save_more_values():
 
 
 # ---------------------------------------------------------------------------
-# Preview speed-up: cache template/fonts, serialize PyMuPDF work (not thread-safe)
+# Preview speed-up: cache template/fonts/PNG, serialize PyMuPDF work (not thread-safe)
 # ---------------------------------------------------------------------------
+import hashlib
+import json as _json
+from collections import OrderedDict
+
 _RENDER_LOCK = threading.Lock()
-_TMPL_CACHE: dict[str, tuple[tuple, dict[str, Any]]] = {}
-_FONT_CACHE: dict[str, Any] = {"key": None, "fonts": []}
-PREVIEW_DPI = 120
-_perf_log = logging.getLogger("gunicorn.error")  # gunicorn-এর লগে দেখা যায়
+_TMPL_CACHE: dict[str, tuple[float, tuple, dict[str, Any]]] = {}
+_FONT_CACHE: dict[str, Any] = {"ts": 0.0, "key": None, "fonts": []}
+_PREVIEW_PNG_CACHE: "OrderedDict[str, bytes]" = OrderedDict()
+_PREVIEW_CACHE_LOCK = threading.Lock()
+_PREVIEW_META_TTL = 30.0
+_PREVIEW_PNG_MAX = 32
+PREVIEW_DPI = 96
+_perf_log = logging.getLogger("gunicorn.error")
+
+
+def _clear_preview_caches() -> None:
+    _TMPL_CACHE.clear()
+    _FONT_CACHE["ts"] = 0.0
+    _FONT_CACHE["key"] = None
+    with _PREVIEW_CACHE_LOCK:
+        _PREVIEW_PNG_CACHE.clear()
 
 
 def _cached_template(slug: str) -> dict[str, Any] | None:
+    now = time.time()
+    hit = _TMPL_CACHE.get(slug)
+    if hit and (now - hit[0]) < _PREVIEW_META_TTL:
+        return hit[2]
     meta = get_custom_template_by_slug(slug, include_pdf=False)
     if not meta:
         return None
     key = (meta["id"], meta.get("updated_at"))
-    hit = _TMPL_CACHE.get(slug)
-    if hit and hit[0] == key:
-        return hit[1]
+    if hit and hit[1] == key:
+        _TMPL_CACHE[slug] = (now, key, hit[2])
+        return hit[2]
     full = get_custom_template_by_slug(slug, include_pdf=True)
     if full:
-        if len(_TMPL_CACHE) >= 4:
+        if len(_TMPL_CACHE) >= 8:
             _TMPL_CACHE.pop(next(iter(_TMPL_CACHE)))
-        _TMPL_CACHE[slug] = (key, full)
+        _TMPL_CACHE[slug] = (now, key, full)
     return full
 
 
 def _cached_fonts() -> list[dict[str, Any]]:
+    now = time.time()
+    if _FONT_CACHE["key"] is not None and (now - _FONT_CACHE["ts"]) < _PREVIEW_META_TTL:
+        return _FONT_CACHE["fonts"]
     meta = list_custom_fonts(include_bytes=False)
     key = tuple((f["id"], f["created_at"]) for f in meta)
     if _FONT_CACHE["key"] != key:
         _FONT_CACHE["fonts"] = list_custom_fonts(include_bytes=True) if meta else []
         _FONT_CACHE["key"] = key
+    _FONT_CACHE["ts"] = now
     return _FONT_CACHE["fonts"]
+
+
+def _make_preview_cache_key(user_id: int, page_index: int, payload: dict[str, Any]) -> str:
+    raw = _json.dumps(
+        {
+            "u": user_id,
+            "p": page_index,
+            "payload": payload,
+            "t": _TMPL_CACHE.get(payload["country"], (0, None, None))[1],
+            "f": _FONT_CACHE.get("key"),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha1(raw).hexdigest()
 
 
 def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
@@ -1242,12 +1285,17 @@ def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
         raise ValueError(f"Unknown template country: {country}")
 
     values = dict(payload.get("values") or {})
-    saved_more = get_user_more_values(g.current_user["id"], country)
-    for field in tmpl["fields"]:
-        fid = str(field.get("id") or "")
-        is_more = (field.get("section") == "more") or bool(field.get("is_more"))
-        if is_more and fid not in values and fid in saved_more:
-            values[fid] = saved_more[fid]
+    missing_more = any(
+        ((f.get("section") == "more") or bool(f.get("is_more"))) and str(f.get("id") or "") not in values
+        for f in tmpl["fields"]
+    )
+    if missing_more:
+        saved_more = get_user_more_values(g.current_user["id"], country)
+        for field in tmpl["fields"]:
+            fid = str(field.get("id") or "")
+            is_more = (field.get("section") == "more") or bool(field.get("is_more"))
+            if is_more and fid not in values and fid in saved_more:
+                values[fid] = saved_more[fid]
 
     custom_fonts = _cached_fonts()
     _t0 = time.perf_counter()
@@ -1288,6 +1336,18 @@ def api_preview():
         page_index = int(request.args.get("page", 0))
     except ValueError:
         page_index = 0
+
+    if payload["country"] != "dubai":
+        _cached_template(payload["country"])
+        _cached_fonts()
+
+    cache_key = _make_preview_cache_key(g.current_user["id"], page_index, payload)
+    with _PREVIEW_CACHE_LOCK:
+        cached_png = _PREVIEW_PNG_CACHE.get(cache_key)
+        if cached_png is not None:
+            _PREVIEW_PNG_CACHE.move_to_end(cache_key)
+            return send_file(io.BytesIO(cached_png), mimetype="image/png", max_age=0)
+
     try:
         pdf_bytes, _ = _render_pdf_from_payload(payload)
     except ValueError as exc:
@@ -1296,6 +1356,12 @@ def api_preview():
     with _RENDER_LOCK:
         png_bytes = render_pdf_page_png(pdf_bytes, page_index=page_index, dpi=PREVIEW_DPI)
     _perf_log.info("render_png %.0f ms", (time.perf_counter() - _t1) * 1000)
+
+    with _PREVIEW_CACHE_LOCK:
+        _PREVIEW_PNG_CACHE[cache_key] = png_bytes
+        if len(_PREVIEW_PNG_CACHE) > _PREVIEW_PNG_MAX:
+            _PREVIEW_PNG_CACHE.popitem(last=False)
+
     return send_file(
         io.BytesIO(png_bytes),
         mimetype="image/png",
