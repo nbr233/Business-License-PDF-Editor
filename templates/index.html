@@ -390,6 +390,101 @@
       border-radius: 2px;
       display: block;
     }
+
+    .sub-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .sub-pill.trial {
+      background: #fffbeb;
+      border-color: #fcd34d;
+      color: #92400e;
+    }
+
+    .profile-menu-wrap {
+      position: relative;
+    }
+
+    .profile-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 11px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #0f172a;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .profile-btn:hover {
+      background: #e2e8f0;
+    }
+
+    .profile-dropdown {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: 245px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+      padding: 12px;
+      z-index: 40;
+      font-size: 12.5px;
+    }
+
+    .profile-dropdown.open {
+      display: block;
+    }
+
+    .pd-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .pd-row span:first-child {
+      color: var(--muted);
+    }
+
+    .pd-row strong {
+      color: #0f172a;
+      text-align: right;
+    }
+
+    .pd-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .pd-actions a {
+      text-align: center;
+      padding: 7px 10px;
+      border-radius: 7px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 12px;
+    }
   </style>
 </head>
 
@@ -426,6 +521,12 @@
         <span id="activeUsersText">{{ initial_active_users }} Active User{{ '' if initial_active_users == 1 else 's'
           }}</span>
       </div>
+      {% if subscription %}
+      <a href="{{ url_for('plans_page') }}" class="sub-pill {{ 'trial' if subscription.is_trial else '' }}" title="View subscription plans">
+        <span>{{ subscription.status_label }}</span>
+        <span>• {{ subscription.remaining_text }}</span>
+      </a>
+      {% endif %}
       {% if current_user and current_user.role == 'admin' %}
       <a href="{{ url_for('admin_dashboard') }}" class="btn-secondary"
         style="text-decoration:none;display:inline-flex;align-items:center;">Admin Dashboard</a>
@@ -433,9 +534,22 @@
       {% if not custom_template or (custom_template.fields | selectattr('section', 'equalto', 'random') | list) %}
       <button type="button" class="btn-secondary" id="randomizeAllTopBtn">Randomize</button>
       {% endif %}
-      <a href="{{ url_for('logout') }}" class="btn-secondary"
-        style="text-decoration:none;display:inline-flex;align-items:center;">Logout ({{ current_user.userid if
-        current_user else '' }})</a>
+      <div class="profile-menu-wrap">
+        <button type="button" class="profile-btn" id="profileMenuBtn" aria-expanded="false">
+          <span>{{ current_user.userid if current_user else 'Account' }}</span>
+          <span>▾</span>
+        </button>
+        <div class="profile-dropdown" id="profileDropdown">
+          <div class="pd-row"><span>Username</span><strong>{{ current_user.userid if current_user else '' }}</strong></div>
+          <div class="pd-row"><span>Plan</span><strong>{{ subscription.plan_name if subscription else '—' }}</strong></div>
+          <div class="pd-row"><span>Remaining</span><strong>{{ subscription.remaining_text if subscription else '—' }}</strong></div>
+          <div class="pd-row"><span>Status</span><strong>{{ subscription.status_label if subscription else '—' }}</strong></div>
+          <div class="pd-actions">
+            <a href="{{ url_for('plans_page') }}" style="background:#eff6ff;color:#0369a1;border:1px solid #bfdbfe;">Subscription Plans</a>
+            <a href="{{ url_for('logout') }}" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">Logout</a>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -715,9 +829,9 @@
     }
 
     async function handleUnauthorized(res) {
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 402) {
         const data = await res.json().catch(() => ({}));
-        window.location.replace(data.redirect || "/login");
+        window.location.replace(data.redirect || (res.status === 402 ? "/plans" : "/login"));
         return true;
       }
       return false;
@@ -1021,13 +1135,28 @@ async function refreshPreview() {
       }
     });
 
+    const profileMenuBtn = document.getElementById("profileMenuBtn");
+    const profileDropdown = document.getElementById("profileDropdown");
+    if (profileMenuBtn && profileDropdown) {
+      profileMenuBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isOpen = profileDropdown.classList.toggle("open");
+        profileMenuBtn.setAttribute("aria-expanded", String(isOpen));
+      });
+      document.addEventListener("click", () => {
+        profileDropdown.classList.remove("open");
+        profileMenuBtn.setAttribute("aria-expanded", "false");
+      });
+      profileDropdown.addEventListener("click", (e) => e.stopPropagation());
+    }
+
     (async function initPage() {
       const ok = await sendHeartbeat();
       if (!ok) return;
       document.body.style.visibility = "visible";
       updateFilenameHint();
       refreshPreview();
-      setInterval(sendHeartbeat, 3000);
+      setInterval(sendHeartbeat, 15000);
     })();
   </script>
 </body>

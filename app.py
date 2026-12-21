@@ -6,9 +6,12 @@ import io
 import logging
 import os
 import secrets
+import smtplib
 import threading
 import time
 import webbrowser
+from datetime import datetime
+from email.message import EmailMessage
 from functools import wraps
 from threading import Timer
 from typing import Any, Callable
@@ -38,31 +41,56 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from db import (
     ACTIVE_TTL_SECONDS,
+    MAX_SUBSCRIPTION_PLANS,
+    activate_manual_subscription,
     authenticate_account,
+    check_and_record_rate_limit,
     clear_account_session,
     create_account,
     create_custom_font,
     create_custom_template,
+    create_subscription_plan,
     delete_account,
     delete_custom_font,
     delete_custom_template,
+    delete_subscription_plan,
+    extend_user_subscription,
+    get_account_by_activation_key,
     get_account_by_id,
+    get_accounts_by_email,
+    get_app_settings,
     get_custom_template_by_id,
     get_custom_template_by_slug,
+    get_subscription_plan_by_id,
     get_user_more_values,
+    get_user_subscription_summary,
     init_db,
     is_postgres_configured,
     list_accounts,
+    list_all_subscriptions,
     list_custom_fonts,
     list_custom_templates,
+    list_payment_submissions,
+    list_subscription_plans,
+    list_user_payments,
+    list_user_subscriptions,
     ping_db,
     regenerate_account_key,
+    register_user_with_trial,
+    reject_payment_request,
     save_user_more_values,
+    set_subscription_status,
     start_user_session,
+    submit_payment_request,
+    suspend_user_active_subscriptions,
     toggle_account_active,
+    toggle_subscription_plan,
     touch_account_last_seen,
     update_active_users,
+    update_app_settings,
     update_custom_template,
+    update_subscription_plan,
+    verify_payment_and_activate,
 )
 from pdf_editor import (
     COUNTRY_TEMPLATES,
@@ -93,6 +121,83 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("RENDER", "").lower() == "true",
 )
+
+
+@app.template_filter("datetime_fmt")
+def _datetime_fmt(ts: Any) -> str:
+    if not ts:
+        return "—"
+    try:
+        return datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError, OSError):
+        return "—"
+
+
+def _smtp_configured() -> bool:
+    return bool(
+        (os.environ.get("SMTP_HOST") or "").strip()
+        and (os.environ.get("SMTP_USER") or "").strip()
+        and (os.environ.get("SMTP_PASSWORD") or "").strip()
+    )
+
+
+def _send_email(*, to_email: str, subject: str, body: str) -> tuple[bool, str]:
+    """Send an email using SMTP environment variables. Returns (ok, reason)."""
+    host = (os.environ.get("SMTP_HOST") or "").strip()
+    port = int(os.environ.get("SMTP_PORT") or "587")
+    user = (os.environ.get("SMTP_USER") or "").strip()
+    password = (os.environ.get("SMTP_PASSWORD") or "").strip()
+    from_addr = (os.environ.get("SMTP_FROM") or user).strip()
+    use_tls = (os.environ.get("SMTP_USE_TLS") or "true").strip().lower() != "false"
+
+    if not host or not user or not password:
+        logging.warning("SMTP not configured; skipping recovery email to %s", to_email)
+        return False, "smtp_not_configured"
+
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = from_addr
+        msg["To"] = to_email
+        msg.set_content(body)
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            if use_tls:
+                server.starttls()
+            server.login(user, password)
+            server.send_message(msg)
+        return True, "sent"
+    except Exception:
+        logging.exception("Failed to send recovery email to %s", to_email)
+        return False, "send_failed"
+
+
+def _get_client_ip() -> str:
+    return (request.remote_addr or "unknown").strip()[:80]
+
+
+def subscription_required(fn: Callable) -> Callable:
+    """Block expired/suspended/unsubscribed non-admin users from protected features."""
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        user = g.current_user
+        sub_summary = get_user_subscription_summary(user)
+        g.subscription_summary = sub_summary
+        if not sub_summary["has_access"]:
+            if _is_api_request():
+                return (
+                    jsonify(
+                        {
+                            "error": "subscription_required",
+                            "status": sub_summary["status"],
+                            "message": "Your subscription or free trial is not active. Please choose a plan to continue.",
+                            "redirect": url_for("plans_page"),
+                        }
+                    ),
+                    402,
+                )
+            return redirect(url_for("plans_page"))
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 @app.errorhandler(413)
@@ -266,9 +371,210 @@ def login():
             session["session_token"] = start_user_session(account["id"], tab_id=tab_id)
             if account["role"] == "admin":
                 return redirect(url_for("admin_dashboard"))
+            sub_summary = get_user_subscription_summary(account)
+            if not sub_summary["has_access"]:
+                return redirect(url_for("plans_page"))
             return redirect(url_for("index"))
 
     return render_template("login.html", error=error, userid=userid_value)
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    error = None
+    created = None
+    form_data = {"email": "", "phone": "", "username": ""}
+    settings = get_app_settings()
+    trial_hours_raw = settings.get("trial_duration_hours", "3")
+    try:
+        trial_hours_val = float(trial_hours_raw)
+        trial_label = (
+            f"{int(trial_hours_val)} hour{'s' if int(trial_hours_val) != 1 else ''}"
+            if trial_hours_val.is_integer()
+            else f"{trial_hours_val:g} hours"
+        )
+    except ValueError:
+        trial_hours_val = 3.0
+        trial_label = "3 hours"
+
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip()
+        phone = (request.form.get("phone") or "").strip()
+        username = (request.form.get("username") or "").strip()
+        form_data = {"email": email, "phone": phone, "username": username}
+
+        ip = _get_client_ip()
+        if not check_and_record_rate_limit(f"reg:{ip}", max_attempts=10, window_seconds=900):
+            error = "Too many registration attempts. Please try again later."
+        else:
+            try:
+                account, trial_sub = register_user_with_trial(
+                    email=email,
+                    phone=phone,
+                    username=username,
+                )
+                created = {
+                    "userid": account["userid"],
+                    "email": account["email"],
+                    "phone": account.get("phone", ""),
+                    "activation_key": account["activation_key"],
+                    "trial_started": trial_sub is not None,
+                    "trial_label": trial_label,
+                    "trial_expires_at": trial_sub["expires_at"] if trial_sub else None,
+                }
+            except ValueError as exc:
+                error = str(exc)
+            except Exception:
+                logging.exception("Unexpected error during user registration")
+                error = "Could not create account right now. Please try again."
+
+    return render_template(
+        "register.html",
+        error=error,
+        created=created,
+        form_data=form_data,
+        trial_hours=trial_hours_val,
+        trial_label=trial_label,
+    )
+
+
+@app.get("/recover")
+def recover_page():
+    return render_template("login.html", error=None, userid="", show_recovery=True)
+
+
+@app.post("/api/recover/username")
+def api_recover_username():
+    data = request.get_json(silent=True) or request.form
+    activation_key = (data.get("activation_key") or "").strip()
+    if not activation_key or len(activation_key) < 6:
+        return jsonify({"error": "Please enter a valid Activation Key."}), 400
+
+    ip = _get_client_ip()
+    if not check_and_record_rate_limit(f"rec_u_ip:{ip}", max_attempts=5, window_seconds=900):
+        return jsonify({"error": "Too many recovery attempts. Please wait 15 minutes and try again."}), 429
+    if not check_and_record_rate_limit(f"rec_u_k:{activation_key[:10]}", max_attempts=3, window_seconds=900):
+        return jsonify({"error": "Too many attempts for this key. Please wait 15 minutes."}), 429
+
+    account = get_account_by_activation_key(activation_key)
+    if account and account.get("email"):
+        _send_email(
+            to_email=account["email"],
+            subject="Your Username Recovery — Business License PDF Editor",
+            body=(
+                f"Hello,\n\n"
+                f"You requested your username.\n"
+                f"Username: {account['userid']}\n\n"
+                f"If you did not request this, please ignore this email.\n"
+            ),
+        )
+    # Always return generic message so attackers cannot probe valid keys
+    return jsonify(
+        {
+            "ok": True,
+            "message": "If an account matches that Activation Key, the Username has been sent to its registered email address.",
+        }
+    )
+
+
+@app.post("/api/recover/key")
+def api_recover_key():
+    data = request.get_json(silent=True) or request.form
+    email = (data.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return jsonify({"error": "Please enter a valid Email Address."}), 400
+
+    ip = _get_client_ip()
+    if not check_and_record_rate_limit(f"rec_k_ip:{ip}", max_attempts=5, window_seconds=900):
+        return jsonify({"error": "Too many recovery attempts. Please wait 15 minutes and try again."}), 429
+    if not check_and_record_rate_limit(f"rec_k_e:{email}", max_attempts=3, window_seconds=900):
+        return jsonify({"error": "Too many recovery requests for this email. Please wait 15 minutes."}), 429
+
+    accounts = get_accounts_by_email(email)
+    if accounts:
+        lines = [f"Username: {a['userid']} | Activation Key: {a['activation_key']}" for a in accounts]
+        _send_email(
+            to_email=email,
+            subject="Your Activation Key Recovery — Business License PDF Editor",
+            body=(
+                "Hello,\n\n"
+                "You requested your Activation Key(s):\n\n"
+                + "\n".join(lines)
+                + "\n\nKeep your Activation Key confidential.\n"
+                "If you did not request this, please contact support immediately.\n"
+            ),
+        )
+    return jsonify(
+        {
+            "ok": True,
+            "message": "If an account matches that Email Address, the Activation Key has been sent to your email.",
+        }
+    )
+
+
+@app.get("/plans")
+@login_required()
+def plans_page():
+    user = g.current_user
+    sub_summary = get_user_subscription_summary(user)
+    plans = list_subscription_plans(active_only=True)
+    settings = get_app_settings()
+    user_payments = list_user_payments(user["id"])[:10]
+    active_count = max(1, update_active_users())
+    return render_template(
+        "plans.html",
+        current_user=user,
+        subscription=sub_summary,
+        plans=plans,
+        settings=settings,
+        user_payments=user_payments,
+        initial_active_users=active_count,
+    )
+
+
+@app.post("/api/plans/submit-payment")
+@login_required()
+def api_submit_payment():
+    data = request.get_json(silent=True) or request.form
+    try:
+        plan_id = int(data.get("plan_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Please select a valid subscription plan."}), 400
+    txid = (data.get("txid") or "").strip()
+    payment_phone = (data.get("payment_phone") or "").strip()
+
+    try:
+        payment = submit_payment_request(
+            account_id=g.current_user["id"],
+            plan_id=plan_id,
+            txid=txid,
+            payment_phone=payment_phone,
+        )
+        return jsonify(
+            {
+                "ok": True,
+                "message": "Payment submitted successfully! Your subscription will activate once an administrator verifies your Transaction ID.",
+                "payment": {
+                    "id": payment["id"],
+                    "plan_name": payment["plan_name"],
+                    "amount": payment["amount"],
+                    "currency": payment["currency"],
+                    "txid": payment["txid"],
+                    "status": payment["status"],
+                },
+            }
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        logging.exception("Unexpected error submitting payment")
+        return jsonify({"error": "Could not submit payment right now. Please try again."}), 500
+
+
+@app.get("/api/me/subscription")
+@login_required()
+def api_me_subscription():
+    return jsonify(get_user_subscription_summary(g.current_user))
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -283,8 +589,10 @@ def logout():
 
 @app.get("/")
 @login_required()
+@subscription_required
 def index():
     user = g.current_user
+    sub_summary = g.subscription_summary
     active_count = max(1, update_active_users())
     countries = _get_all_countries()
     selected_country = (request.args.get("country") or "dubai").strip().lower()
@@ -331,6 +639,7 @@ def index():
         more_values=more_values,
         custom_random_values=custom_random_values,
         page_count=page_count,
+        subscription=sub_summary,
         initial_license=generate_random_license_number(),
         initial_tax=generate_random_tax_registration(),
         initial_manager=generate_random_manager_name(),
@@ -344,6 +653,7 @@ def admin_dashboard():
     user = g.current_user
     accounts = list_accounts()
     now = time.time()
+    user_sub_map: dict[int, dict[str, Any]] = {}
     for acc in accounts:
         last_seen = acc.get("last_seen")
         acc["is_online"] = bool(
@@ -351,19 +661,253 @@ def admin_dashboard():
             and last_seen
             and (now - float(last_seen)) <= ACTIVE_TTL_SECONDS
         )
+        user_sub_map[acc["id"]] = get_user_subscription_summary(acc)
     custom_templates = list_custom_templates(include_pdf=False)
     custom_fonts = list_custom_fonts(include_bytes=False)
+    plans = list_subscription_plans(active_only=False)
+    settings = get_app_settings()
+    pay_status = (request.args.get("pay_status") or "").strip().lower()
+    pay_search = (request.args.get("pay_search") or "").strip()
+    payments = list_payment_submissions(status_filter=pay_status, search=pay_search, limit=200)
+    all_subs = list_all_subscriptions(limit=200)
+    pending_payments_count = sum(1 for p in list_payment_submissions(status_filter="pending", limit=500))
     active_count = max(1, update_active_users())
     created_account = session.pop("last_created_account", None)
+    active_section = (request.args.get("section") or "users").strip().lower()
+    if active_section not in ("users", "templates", "fonts", "subscriptions"):
+        active_section = "users"
     return render_template(
         "admin.html",
         current_user=user,
         accounts=accounts,
+        user_sub_map=user_sub_map,
         custom_templates=custom_templates,
         custom_fonts=custom_fonts,
+        plans=plans,
+        max_plans=MAX_SUBSCRIPTION_PLANS,
+        settings=settings,
+        payments=payments,
+        pay_status=pay_status,
+        pay_search=pay_search,
+        pending_payments_count=pending_payments_count,
+        all_subscriptions=all_subs,
+        active_section=active_section,
+        smtp_configured=_smtp_configured(),
         created_account=created_account,
         initial_active_users=active_count,
         using_postgres=is_postgres_configured(),
+    )
+
+
+def _parse_features_text(raw: str) -> list[str]:
+    return [line.strip() for line in (raw or "").replace("\r\n", "\n").split("\n") if line.strip()]
+
+
+@app.post("/admin/plans")
+@login_required(admin_only=True)
+def admin_create_plan():
+    try:
+        create_subscription_plan(
+            name=request.form.get("name") or "",
+            price=float(request.form.get("price") or 0),
+            currency=request.form.get("currency") or get_app_settings().get("currency", "BDT"),
+            duration_days=int(request.form.get("duration_days") or 30),
+            description=request.form.get("description") or "",
+            features=_parse_features_text(request.form.get("features") or ""),
+            badge=request.form.get("badge") or "",
+            display_order=int(request.form.get("display_order") or 1),
+            is_active=request.form.get("is_active") in ("on", "1", "true", "yes"),
+        )
+        flash("Subscription plan created.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        logging.exception("Failed to create subscription plan")
+        flash("Could not create plan. Please check the values.", "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/plans/<int:plan_id>/edit")
+@login_required(admin_only=True)
+def admin_edit_plan(plan_id: int):
+    try:
+        update_subscription_plan(
+            plan_id,
+            name=request.form.get("name") or "",
+            price=float(request.form.get("price") or 0),
+            currency=request.form.get("currency") or get_app_settings().get("currency", "BDT"),
+            duration_days=int(request.form.get("duration_days") or 30),
+            description=request.form.get("description") or "",
+            features=_parse_features_text(request.form.get("features") or ""),
+            badge=request.form.get("badge") or "",
+            display_order=int(request.form.get("display_order") or 1),
+            is_active=request.form.get("is_active") in ("on", "1", "true", "yes"),
+        )
+        flash("Subscription plan updated. Existing subscriptions remain unaffected.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        logging.exception("Failed to update subscription plan")
+        flash("Could not update plan. Please check the values.", "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/plans/<int:plan_id>/toggle")
+@login_required(admin_only=True)
+def admin_toggle_plan(plan_id: int):
+    try:
+        new_state = toggle_subscription_plan(plan_id)
+        flash(f"Plan {'enabled' if new_state else 'disabled'}.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/plans/<int:plan_id>/delete")
+@login_required(admin_only=True)
+def admin_delete_plan(plan_id: int):
+    try:
+        delete_subscription_plan(plan_id)
+        flash("Subscription plan deleted.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/settings")
+@login_required(admin_only=True)
+def admin_save_settings():
+    trial_raw = (request.form.get("trial_duration_hours") or "3").strip()
+    try:
+        trial_val = float(trial_raw)
+        if trial_val < 0 or trial_val > 720:
+            raise ValueError("Trial duration must be between 0 and 720 hours.")
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+    update_app_settings(
+        {
+            "trial_duration_hours": str(int(trial_val) if trial_val.is_integer() else trial_val),
+            "currency": (request.form.get("currency") or "BDT").strip().upper()[:10],
+            "payment_phone": (request.form.get("payment_phone") or "").strip()[:40],
+            "payment_methods": (request.form.get("payment_methods") or "").strip()[:200],
+            "payment_instructions": (request.form.get("payment_instructions") or "").strip()[:1000],
+            "payment_extra_details": (request.form.get("payment_extra_details") or "").strip()[:600],
+        }
+    )
+    flash("Subscription & payment settings saved.", "success")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/payments/<int:payment_id>/verify")
+@login_required(admin_only=True)
+def admin_verify_payment(payment_id: int):
+    try:
+        verify_payment_and_activate(payment_id, g.current_user["id"])
+        flash("Payment verified and subscription activated!", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        logging.exception("Failed to verify payment")
+        flash("Could not verify payment.", "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/payments/<int:payment_id>/reject")
+@login_required(admin_only=True)
+def admin_reject_payment(payment_id: int):
+    reason = (request.form.get("reason") or "").strip()
+    try:
+        reject_payment_request(payment_id, g.current_user["id"], reason=reason)
+        flash("Payment request rejected.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/subscriptions/activate")
+@login_required(admin_only=True)
+def admin_manual_activate_sub():
+    try:
+        account_id = int(request.form.get("account_id") or 0)
+        duration_days = int(request.form.get("duration_days") or 30)
+        plan_id_raw = (request.form.get("plan_id") or "").strip()
+        plan_id = int(plan_id_raw) if plan_id_raw.isdigit() else None
+        notes = (request.form.get("notes") or "").strip()
+        activate_manual_subscription(
+            account_id=account_id,
+            duration_days=duration_days,
+            plan_id=plan_id,
+            notes=notes or "Manually activated by admin",
+        )
+        flash(f"Subscription manually activated for {duration_days} day(s).", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="users"))
+
+
+@app.post("/admin/subscriptions/extend")
+@login_required(admin_only=True)
+def admin_extend_sub():
+    try:
+        account_id = int(request.form.get("account_id") or 0)
+        extra_days = int(request.form.get("extra_days") or 30)
+        extend_user_subscription(account_id, extra_days)
+        flash(f"Subscription extended by {extra_days} day(s).", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="users"))
+
+
+@app.post("/admin/subscriptions/suspend")
+@login_required(admin_only=True)
+def admin_suspend_sub():
+    try:
+        account_id = int(request.form.get("account_id") or 0)
+        cnt = suspend_user_active_subscriptions(account_id)
+        flash(f"Suspended {cnt} active subscription(s).", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="users"))
+
+
+@app.post("/admin/subscriptions/<int:sub_id>/status")
+@login_required(admin_only=True)
+def admin_set_sub_status(sub_id: int):
+    status = (request.form.get("status") or "").strip().lower()
+    try:
+        set_subscription_status(sub_id, status)
+        flash(f"Subscription status updated to '{status}'.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.get("/api/admin/users/<int:account_id>/history")
+@login_required(admin_only=True)
+def api_admin_user_history(account_id: int):
+    acc = get_account_by_id(account_id)
+    if not acc:
+        return jsonify({"error": "Account not found"}), 404
+    sub_summary = get_user_subscription_summary(acc)
+    subs = list_user_subscriptions(account_id)
+    pays = list_user_payments(account_id)
+    return jsonify(
+        {
+            "account": {
+                "id": acc["id"],
+                "name": acc["name"],
+                "userid": acc["userid"],
+                "email": acc["email"],
+                "phone": acc.get("phone", ""),
+                "role": acc["role"],
+                "is_active": acc["is_active"],
+            },
+            "summary": sub_summary,
+            "subscriptions": subs,
+            "payments": pays,
+        }
     )
 
 
@@ -583,6 +1127,7 @@ def admin_delete_account(account_id: int):
 
 @app.get("/api/randomize")
 @login_required()
+@subscription_required
 def api_randomize():
     country = (request.args.get("country") or "dubai").strip().lower()
     if country != "dubai":
@@ -629,6 +1174,7 @@ def api_leave():
 
 @app.post("/api/more-values")
 @login_required()
+@subscription_required
 def api_save_more_values():
     data = request.get_json(silent=True) or {}
     country = (data.get("country") or "").strip().lower()
@@ -735,6 +1281,7 @@ def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
 
 @app.post("/api/preview")
 @login_required()
+@subscription_required
 def api_preview():
     payload = _extract_payload()
     try:
@@ -758,6 +1305,7 @@ def api_preview():
 
 @app.post("/api/download")
 @login_required()
+@subscription_required
 def api_download():
     payload = _extract_payload()
     try:

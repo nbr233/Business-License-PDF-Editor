@@ -27,11 +27,26 @@ except ImportError:  # pragma: no cover
 
 BASE_DIR = Path(__file__).resolve().parent
 LOCAL_SQLITE_PATH = BASE_DIR / "local_dev.db"
-ACTIVE_TTL_SECONDS = 15
+ACTIVE_TTL_SECONDS = 45
 _DB_LOCK = Lock()
 _PG_POOL: Any = None
 _PG_POOL_PID: int | None = None
 _PG_POOL_LOCK = Lock()
+_LAST_PRUNE_AT: float = 0.0
+_CACHE_LOCK = Lock()
+_SETTINGS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+_ACTIVE_PLANS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+CACHE_TTL_SECONDS = 15.0
+MAX_SUBSCRIPTION_PLANS = 3
+
+DEFAULT_SETTINGS: dict[str, str] = {
+    "trial_duration_hours": "3",
+    "currency": "BDT",
+    "payment_phone": "",
+    "payment_methods": "bKash, Nagad, Rocket",
+    "payment_instructions": "Send the exact plan amount to the payment number below and submit your Transaction ID (TXID) and sender phone number for verification.",
+    "payment_extra_details": "",
+}
 
 # ---------------------------------------------------------------------------
 # Activation key settings
@@ -105,7 +120,7 @@ def _get_pg_pool(db_url: str) -> Any:
         if _PG_POOL is None or _PG_POOL_PID != pid:
             _PG_POOL = psycopg2.pool.ThreadedConnectionPool(
                 minconn=1,
-                maxconn=10,
+                maxconn=20,
                 dsn=db_url,
                 connect_timeout=10,
             )
@@ -192,6 +207,96 @@ def init_db() -> None:
                 "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS active_tab_id TEXT"
             )
             cur.execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT ''"
+            )
+            cur.execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trial_used BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+            cur.execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trial_started_at DOUBLE PRECISION"
+            )
+            cur.execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trial_expires_at DOUBLE PRECISION"
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscription_plans (
+                    id SERIAL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    price DOUBLE PRECISION NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'BDT',
+                    duration_days INTEGER NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    features_json TEXT NOT NULL DEFAULT '[]',
+                    badge TEXT NOT NULL DEFAULT '',
+                    display_order INTEGER NOT NULL DEFAULT 1,
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at DOUBLE PRECISION NOT NULL,
+                    updated_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscriptions (
+                    id SERIAL PRIMARY KEY,
+                    account_id INTEGER NOT NULL,
+                    plan_id INTEGER,
+                    plan_name TEXT NOT NULL,
+                    plan_price DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    plan_currency TEXT NOT NULL DEFAULT 'BDT',
+                    duration_days INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'expired', 'rejected', 'suspended')),
+                    is_trial BOOLEAN NOT NULL DEFAULT FALSE,
+                    starts_at DOUBLE PRECISION,
+                    expires_at DOUBLE PRECISION,
+                    source TEXT NOT NULL DEFAULT 'payment',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at DOUBLE PRECISION NOT NULL,
+                    updated_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS payment_submissions (
+                    id SERIAL PRIMARY KEY,
+                    account_id INTEGER NOT NULL,
+                    plan_id INTEGER,
+                    plan_name TEXT NOT NULL,
+                    amount DOUBLE PRECISION NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'BDT',
+                    duration_days INTEGER NOT NULL,
+                    txid TEXT NOT NULL,
+                    payment_phone TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'verified', 'rejected')) DEFAULT 'pending',
+                    rejection_reason TEXT NOT NULL DEFAULT '',
+                    reviewed_by INTEGER,
+                    reviewed_at DOUBLE PRECISION,
+                    subscription_id INTEGER,
+                    created_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS recovery_rate_limits (
+                    id SERIAL PRIMARY KEY,
+                    rate_key TEXT NOT NULL,
+                    created_at DOUBLE PRECISION NOT NULL
+                )
+                """
+            )
+            cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS active_users (
                     client_id TEXT PRIMARY KEY,
@@ -259,6 +364,92 @@ def init_db() -> None:
             cols = {r[1] for r in cur.fetchall()}
             if "active_tab_id" not in cols:
                 cur.execute("ALTER TABLE accounts ADD COLUMN active_tab_id TEXT")
+            if "phone" not in cols:
+                cur.execute("ALTER TABLE accounts ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
+            if "trial_used" not in cols:
+                cur.execute("ALTER TABLE accounts ADD COLUMN trial_used INTEGER NOT NULL DEFAULT 0")
+            if "trial_started_at" not in cols:
+                cur.execute("ALTER TABLE accounts ADD COLUMN trial_started_at REAL")
+            if "trial_expires_at" not in cols:
+                cur.execute("ALTER TABLE accounts ADD COLUMN trial_expires_at REAL")
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscription_plans (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'BDT',
+                    duration_days INTEGER NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    features_json TEXT NOT NULL DEFAULT '[]',
+                    badge TEXT NOT NULL DEFAULT '',
+                    display_order INTEGER NOT NULL DEFAULT 1,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscriptions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    plan_id INTEGER,
+                    plan_name TEXT NOT NULL,
+                    plan_price REAL NOT NULL DEFAULT 0,
+                    plan_currency TEXT NOT NULL DEFAULT 'BDT',
+                    duration_days INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'expired', 'rejected', 'suspended')),
+                    is_trial INTEGER NOT NULL DEFAULT 0,
+                    starts_at REAL,
+                    expires_at REAL,
+                    source TEXT NOT NULL DEFAULT 'payment',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS payment_submissions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    plan_id INTEGER,
+                    plan_name TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'BDT',
+                    duration_days INTEGER NOT NULL,
+                    txid TEXT NOT NULL,
+                    payment_phone TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'verified', 'rejected')) DEFAULT 'pending',
+                    rejection_reason TEXT NOT NULL DEFAULT '',
+                    reviewed_by INTEGER,
+                    reviewed_at REAL,
+                    subscription_id INTEGER,
+                    created_at REAL NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS recovery_rate_limits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rate_key TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                )
+                """
+            )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS active_users (
@@ -306,11 +497,49 @@ def init_db() -> None:
                 """
             )
 
-        # Database-level guarantee that no two accounts share an activation key
+        # Database-level guarantee that no two accounts share an activation key or username
         cur.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_activation_key "
             "ON accounts (activation_key)"
         )
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_userid_lower "
+            "ON accounts (LOWER(userid))"
+        )
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txid_lower "
+            "ON payment_submissions (LOWER(txid))"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_subscriptions_account_status "
+            "ON subscriptions (account_id, status, expires_at)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_payments_account_status "
+            "ON payment_submissions (account_id, status)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_payments_created_at "
+            "ON payment_submissions (created_at)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_recovery_rate_key "
+            "ON recovery_rate_limits (rate_key, created_at)"
+        )
+
+        # Seed default settings without overwriting existing values
+        seed_ts = time.time()
+        for skey, sval in DEFAULT_SETTINGS.items():
+            if pg:
+                cur.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES (%s, %s, %s) ON CONFLICT (key) DO NOTHING",
+                    (skey, sval, seed_ts),
+                )
+            else:
+                cur.execute(
+                    "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                    (skey, sval, seed_ts),
+                )
 
         cur.execute("SELECT COUNT(*) AS cnt FROM accounts WHERE role = 'admin'")
         row = cur.fetchone()
@@ -536,17 +765,21 @@ def update_active_users(
     userid: str | None = None,
     remove: bool = False,
 ) -> int:
-    """Prune stale heartbeats, update/remove client_id, and return active user count."""
+    """Prune stale heartbeats (throttled), update/remove client_id, and return active user count."""
+    global _LAST_PRUNE_AT
     now = time.time()
     cutoff = now - ACTIVE_TTL_SECONDS
     cid = (client_id or "").strip()[:128]
     uid = (userid or "").strip()[:128] or None
+    should_prune = (now - _LAST_PRUNE_AT) >= 10.0
 
     with _db_cursor() as (cur, pg):
-        cur.execute(
-            _normalize_sql("DELETE FROM active_users WHERE last_seen < ?", pg),
-            (cutoff,),
-        )
+        if should_prune:
+            cur.execute(
+                _normalize_sql("DELETE FROM active_users WHERE last_seen < ?", pg),
+                (cutoff,),
+            )
+            _LAST_PRUNE_AT = now
         if cid:
             if remove:
                 cur.execute(
@@ -574,7 +807,10 @@ def update_active_users(
                         """,
                         (cid, uid, now),
                     )
-        cur.execute("SELECT COUNT(*) AS cnt FROM active_users")
+        cur.execute(
+            _normalize_sql("SELECT COUNT(*) AS cnt FROM active_users WHERE last_seen >= ?", pg),
+            (cutoff,),
+        )
         row = cur.fetchone()
         return int(row["cnt"] if isinstance(row, dict) else row[0])
 
@@ -853,4 +1089,1118 @@ def delete_custom_font(font_id: int) -> None:
         cur.execute(
             _normalize_sql("DELETE FROM custom_fonts WHERE id = ?", pg),
             (font_id,),
+        )
+
+
+# ---------------------------------------------------------------------------
+# App Settings (Trial Duration, Payment Settings) — In-Memory TTL Cached
+# ---------------------------------------------------------------------------
+def _invalidate_settings_cache() -> None:
+    with _CACHE_LOCK:
+        _SETTINGS_CACHE["ts"] = 0.0
+        _SETTINGS_CACHE["data"] = None
+
+
+def _invalidate_plans_cache() -> None:
+    with _CACHE_LOCK:
+        _ACTIVE_PLANS_CACHE["ts"] = 0.0
+        _ACTIVE_PLANS_CACHE["data"] = None
+
+
+def get_app_settings(*, force_refresh: bool = False) -> dict[str, str]:
+    now = time.time()
+    if not force_refresh:
+        with _CACHE_LOCK:
+            if _SETTINGS_CACHE["data"] is not None and (now - _SETTINGS_CACHE["ts"]) < CACHE_TTL_SECONDS:
+                return dict(_SETTINGS_CACHE["data"])
+
+    settings = dict(DEFAULT_SETTINGS)
+    with _db_cursor() as (cur, _pg):
+        cur.execute("SELECT key, value FROM app_settings")
+        for row in cur.fetchall():
+            if row is not None:
+                k = row["key"] if isinstance(row, dict) else row[0]
+                v = row["value"] if isinstance(row, dict) else row[1]
+                settings[str(k)] = str(v)
+
+    with _CACHE_LOCK:
+        _SETTINGS_CACHE["ts"] = now
+        _SETTINGS_CACHE["data"] = dict(settings)
+    return settings
+
+
+def update_app_settings(updates: dict[str, str]) -> dict[str, str]:
+    now = time.time()
+    with _db_cursor() as (cur, pg):
+        for key, val in updates.items():
+            if key not in DEFAULT_SETTINGS:
+                continue
+            sval = str(val if val is not None else "")
+            if pg:
+                cur.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (key) DO UPDATE
+                    SET value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    (key, sval, now),
+                )
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (key) DO UPDATE
+                    SET value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    (key, sval, now),
+                )
+    _invalidate_settings_cache()
+    return get_app_settings(force_refresh=True)
+
+
+def get_trial_duration_hours() -> float:
+    raw = get_app_settings().get("trial_duration_hours", "3")
+    try:
+        hours = float(raw)
+        if hours < 0:
+            return 0.0
+        return min(hours, 720.0)  # cap at 30 days
+    except (TypeError, ValueError):
+        return 3.0
+
+
+# ---------------------------------------------------------------------------
+# User Registration, Recovery Lookup & Rate Limiting
+# ---------------------------------------------------------------------------
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{3,40}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_PHONE_RE = re.compile(r"^[0-9+\-\s()]{7,24}$")
+
+
+def register_user_with_trial(
+    *,
+    email: str,
+    phone: str,
+    username: str,
+    name: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Register a new user with unique username, unique 18-char key, and automatic free trial.
+
+    Returns (account_dict, trial_subscription_dict_or_none).
+    """
+    clean_email = (email or "").strip().lower()
+    clean_phone = (phone or "").strip()
+    clean_username = (username or "").strip()
+    clean_name = (name or clean_username).strip()
+
+    if not clean_email or not _EMAIL_RE.match(clean_email):
+        raise ValueError("Please enter a valid email address.")
+    if not clean_phone or not _PHONE_RE.match(clean_phone):
+        raise ValueError("Please enter a valid phone number.")
+    if not clean_username or not _USERNAME_RE.match(clean_username):
+        raise ValueError(
+            "Username must be 3-40 characters (letters, numbers, dot, underscore, or hyphen)."
+        )
+    if get_account_by_userid(clean_username) is not None:
+        raise ValueError(f"Username '{clean_username}' is already taken. Please choose another.")
+
+    trial_hours = get_trial_duration_hours()
+    key = generate_activation_key()
+    now = time.time()
+    trial_expires = now + (trial_hours * 3600.0) if trial_hours > 0 else None
+
+    try:
+        with _db_cursor() as (cur, pg):
+            if pg:
+                cur.execute(
+                    """
+                    INSERT INTO accounts
+                        (name, email, phone, userid, role, activation_key, is_active,
+                         trial_used, trial_started_at, trial_expires_at, created_at)
+                    VALUES (%s, %s, %s, %s, 'user', %s, TRUE, %s, %s, %s, %s)
+                    RETURNING *
+                    """,
+                    (
+                        clean_name,
+                        clean_email,
+                        clean_phone,
+                        clean_username,
+                        key,
+                        trial_hours > 0,
+                        now if trial_hours > 0 else None,
+                        trial_expires,
+                        now,
+                    ),
+                )
+                account = _row_to_dict(cur.fetchone())
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO accounts
+                        (name, email, phone, userid, role, activation_key, is_active,
+                         trial_used, trial_started_at, trial_expires_at, created_at)
+                    VALUES (?, ?, ?, ?, 'user', ?, 1, ?, ?, ?, ?)
+                    """,
+                    (
+                        clean_name,
+                        clean_email,
+                        clean_phone,
+                        clean_username,
+                        key,
+                        1 if trial_hours > 0 else 0,
+                        now if trial_hours > 0 else None,
+                        trial_expires,
+                        now,
+                    ),
+                )
+                new_id = cur.lastrowid
+                cur.execute("SELECT * FROM accounts WHERE id = ?", (new_id,))
+                account = _row_to_dict(cur.fetchone())
+
+            trial_sub = None
+            if account and trial_hours > 0 and trial_expires is not None:
+                label = (
+                    f"Free Trial ({int(trial_hours)}h)"
+                    if float(trial_hours).is_integer()
+                    else f"Free Trial ({trial_hours:g}h)"
+                )
+                if pg:
+                    cur.execute(
+                        """
+                        INSERT INTO subscriptions
+                            (account_id, plan_id, plan_name, plan_price, plan_currency,
+                             duration_days, status, is_trial, starts_at, expires_at,
+                             source, notes, created_at, updated_at)
+                        VALUES (%s, NULL, %s, 0, %s, 0, 'active', TRUE, %s, %s,
+                                'trial', 'Auto-started on registration', %s, %s)
+                        RETURNING *
+                        """,
+                        (account["id"], label, get_app_settings().get("currency", "BDT"), now, trial_expires, now, now),
+                    )
+                    trial_sub = _sub_row_to_dict(cur.fetchone())
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO subscriptions
+                            (account_id, plan_id, plan_name, plan_price, plan_currency,
+                             duration_days, status, is_trial, starts_at, expires_at,
+                             source, notes, created_at, updated_at)
+                        VALUES (?, NULL, ?, 0, ?, 0, 'active', 1, ?, ?,
+                                'trial', 'Auto-started on registration', ?, ?)
+                        """,
+                        (account["id"], label, get_app_settings().get("currency", "BDT"), now, trial_expires, now, now),
+                    )
+                    sub_id = cur.lastrowid
+                    cur.execute("SELECT * FROM subscriptions WHERE id = ?", (sub_id,))
+                    trial_sub = _sub_row_to_dict(cur.fetchone())
+
+            return account, trial_sub  # type: ignore[return-value]
+    except Exception as exc:
+        msg = str(exc).lower()
+        if "unique" in msg or "duplicate" in msg:
+            raise ValueError("Username or account information already exists. Please try again.")
+        raise
+
+
+def get_account_by_activation_key(activation_key: str) -> dict[str, Any] | None:
+    clean_key = (activation_key or "").strip()
+    if not clean_key:
+        return None
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT * FROM accounts WHERE activation_key = ?", pg),
+            (clean_key,),
+        )
+        return _row_to_dict(cur.fetchone())
+
+
+def get_accounts_by_email(email: str) -> list[dict[str, Any]]:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return []
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT * FROM accounts WHERE LOWER(email) = LOWER(?) ORDER BY created_at DESC", pg),
+            (clean_email,),
+        )
+        return [_row_to_dict(r) for r in cur.fetchall() if r is not None]
+
+
+def check_and_record_rate_limit(
+    rate_key: str, *, max_attempts: int = 5, window_seconds: int = 900
+) -> bool:
+    """Return True if allowed (and record attempt), False if rate limit exceeded."""
+    now = time.time()
+    cutoff = now - window_seconds
+    clean_key = (rate_key or "unknown")[:160]
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("DELETE FROM recovery_rate_limits WHERE created_at < ?", pg),
+            (cutoff,),
+        )
+        cur.execute(
+            _normalize_sql(
+                "SELECT COUNT(*) AS cnt FROM recovery_rate_limits WHERE rate_key = ? AND created_at >= ?",
+                pg,
+            ),
+            (clean_key, cutoff),
+        )
+        row = cur.fetchone()
+        cnt = int(row["cnt"] if isinstance(row, dict) else row[0])
+        if cnt >= max_attempts:
+            return False
+        cur.execute(
+            _normalize_sql("INSERT INTO recovery_rate_limits (rate_key, created_at) VALUES (?, ?)", pg),
+            (clean_key, now),
+        )
+        return True
+
+
+# ---------------------------------------------------------------------------
+# Subscription Plans (Max 3 Plans, Dynamic, In-Memory Cached)
+# ---------------------------------------------------------------------------
+def _plan_row_to_dict(row: Any) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    d = dict(row)
+    d["is_active"] = bool(d.get("is_active", True))
+    d["price"] = float(d.get("price") or 0.0)
+    d["duration_days"] = int(d.get("duration_days") or 0)
+    d["display_order"] = int(d.get("display_order") or 1)
+    try:
+        feats = json.loads(d.get("features_json") or "[]")
+        d["features"] = [str(f).strip() for f in feats if str(f).strip()] if isinstance(feats, list) else []
+    except Exception:
+        d["features"] = []
+    return d
+
+
+def list_subscription_plans(*, active_only: bool = False) -> list[dict[str, Any]]:
+    now = time.time()
+    if active_only:
+        with _CACHE_LOCK:
+            if _ACTIVE_PLANS_CACHE["data"] is not None and (now - _ACTIVE_PLANS_CACHE["ts"]) < CACHE_TTL_SECONDS:
+                return [dict(p) for p in _ACTIVE_PLANS_CACHE["data"]]
+
+    with _db_cursor() as (cur, pg):
+        if active_only:
+            active_val = True if pg else 1
+            cur.execute(
+                _normalize_sql(
+                    "SELECT * FROM subscription_plans WHERE is_active = ? ORDER BY display_order ASC, id ASC",
+                    pg,
+                ),
+                (active_val,),
+            )
+        else:
+            cur.execute("SELECT * FROM subscription_plans ORDER BY display_order ASC, id ASC")
+        plans = [_plan_row_to_dict(r) for r in cur.fetchall() if r is not None]
+
+    if active_only:
+        with _CACHE_LOCK:
+            _ACTIVE_PLANS_CACHE["ts"] = now
+            _ACTIVE_PLANS_CACHE["data"] = [dict(p) for p in plans]
+    return plans  # type: ignore[return-value]
+
+
+def get_subscription_plan_by_id(plan_id: int) -> dict[str, Any] | None:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT * FROM subscription_plans WHERE id = ?", pg),
+            (plan_id,),
+        )
+        return _plan_row_to_dict(cur.fetchone())
+
+
+def create_subscription_plan(
+    *,
+    name: str,
+    price: float,
+    currency: str,
+    duration_days: int,
+    description: str = "",
+    features: list[str] | None = None,
+    badge: str = "",
+    display_order: int = 1,
+    is_active: bool = True,
+) -> dict[str, Any]:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Plan name is required.")
+    if price < 0:
+        raise ValueError("Plan price cannot be negative.")
+    if duration_days < 1:
+        raise ValueError("Duration must be at least 1 day.")
+
+    clean_currency = (currency or "BDT").strip().upper()[:10] or "BDT"
+    clean_feats = [str(f).strip() for f in (features or []) if str(f).strip()]
+    now = time.time()
+
+    with _db_cursor() as (cur, pg):
+        if pg:
+            cur.execute("SELECT pg_advisory_xact_lock(84920174)")
+        cur.execute("SELECT COUNT(*) AS cnt FROM subscription_plans")
+        row = cur.fetchone()
+        cnt = int(row["cnt"] if isinstance(row, dict) else row[0])
+        if cnt >= MAX_SUBSCRIPTION_PLANS:
+            raise ValueError(f"Maximum {MAX_SUBSCRIPTION_PLANS} subscription plans are allowed. Edit or delete an existing plan first.")
+
+        if pg:
+            cur.execute(
+                """
+                INSERT INTO subscription_plans
+                    (name, price, currency, duration_days, description, features_json,
+                     badge, display_order, is_active, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    clean_name,
+                    float(price),
+                    clean_currency,
+                    int(duration_days),
+                    (description or "").strip(),
+                    json.dumps(clean_feats),
+                    (badge or "").strip()[:40],
+                    int(display_order or 1),
+                    bool(is_active),
+                    now,
+                    now,
+                ),
+            )
+            plan = _plan_row_to_dict(cur.fetchone())
+        else:
+            cur.execute(
+                """
+                INSERT INTO subscription_plans
+                    (name, price, currency, duration_days, description, features_json,
+                     badge, display_order, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_name,
+                    float(price),
+                    clean_currency,
+                    int(duration_days),
+                    (description or "").strip(),
+                    json.dumps(clean_feats),
+                    (badge or "").strip()[:40],
+                    int(display_order or 1),
+                    1 if is_active else 0,
+                    now,
+                    now,
+                ),
+            )
+            new_id = cur.lastrowid
+            cur.execute("SELECT * FROM subscription_plans WHERE id = ?", (new_id,))
+            plan = _plan_row_to_dict(cur.fetchone())
+
+    _invalidate_plans_cache()
+    return plan  # type: ignore[return-value]
+
+
+def update_subscription_plan(
+    plan_id: int,
+    *,
+    name: str,
+    price: float,
+    currency: str,
+    duration_days: int,
+    description: str = "",
+    features: list[str] | None = None,
+    badge: str = "",
+    display_order: int = 1,
+    is_active: bool = True,
+) -> dict[str, Any]:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Plan name is required.")
+    if price < 0:
+        raise ValueError("Plan price cannot be negative.")
+    if duration_days < 1:
+        raise ValueError("Duration must be at least 1 day.")
+
+    clean_currency = (currency or "BDT").strip().upper()[:10] or "BDT"
+    clean_feats = [str(f).strip() for f in (features or []) if str(f).strip()]
+    now = time.time()
+
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                """
+                UPDATE subscription_plans
+                SET name = ?, price = ?, currency = ?, duration_days = ?,
+                    description = ?, features_json = ?, badge = ?,
+                    display_order = ?, is_active = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                pg,
+            ),
+            (
+                clean_name,
+                float(price),
+                clean_currency,
+                int(duration_days),
+                (description or "").strip(),
+                json.dumps(clean_feats),
+                (badge or "").strip()[:40],
+                int(display_order or 1),
+                bool(is_active) if pg else (1 if is_active else 0),
+                now,
+                plan_id,
+            ),
+        )
+    _invalidate_plans_cache()
+    updated = get_subscription_plan_by_id(plan_id)
+    if not updated:
+        raise ValueError("Plan not found.")
+    return updated
+
+
+def toggle_subscription_plan(plan_id: int) -> bool:
+    plan = get_subscription_plan_by_id(plan_id)
+    if not plan:
+        raise ValueError("Plan not found.")
+    new_state = not plan["is_active"]
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("UPDATE subscription_plans SET is_active = ?, updated_at = ? WHERE id = ?", pg),
+            (new_state if pg else (1 if new_state else 0), time.time(), plan_id),
+        )
+    _invalidate_plans_cache()
+    return new_state
+
+
+def delete_subscription_plan(plan_id: int) -> None:
+    """Safely delete a plan only if no subscription or payment record references it."""
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT COUNT(*) AS cnt FROM subscriptions WHERE plan_id = ?", pg),
+            (plan_id,),
+        )
+        r1 = cur.fetchone()
+        sub_cnt = int(r1["cnt"] if isinstance(r1, dict) else r1[0])
+
+        cur.execute(
+            _normalize_sql("SELECT COUNT(*) AS cnt FROM payment_submissions WHERE plan_id = ?", pg),
+            (plan_id,),
+        )
+        r2 = cur.fetchone()
+        pay_cnt = int(r2["cnt"] if isinstance(r2, dict) else r2[0])
+
+        if sub_cnt > 0 or pay_cnt > 0:
+            raise ValueError(
+                "Cannot delete this plan because existing subscription or payment records reference it. Disable it instead."
+            )
+        cur.execute(
+            _normalize_sql("DELETE FROM subscription_plans WHERE id = ?", pg),
+            (plan_id,),
+        )
+    _invalidate_plans_cache()
+
+
+# ---------------------------------------------------------------------------
+# Subscriptions & Automatic Expiry Calculation
+# ---------------------------------------------------------------------------
+def _sub_row_to_dict(row: Any) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    d = dict(row)
+    d["is_trial"] = bool(d.get("is_trial"))
+    d["plan_price"] = float(d.get("plan_price") or 0.0)
+    d["duration_days"] = int(d.get("duration_days") or 0)
+    return d
+
+
+def format_remaining_time(seconds: float) -> str:
+    if seconds <= 0:
+        return "Expired"
+    total_sec = int(seconds)
+    days = total_sec // 86400
+    hours = (total_sec % 86400) // 3600
+    mins = (total_sec % 3600) // 60
+    if days >= 1:
+        return f"{days}d {hours}h left"
+    if hours >= 1:
+        return f"{hours}h {mins}m left"
+    return f"{max(1, mins)}m left"
+
+
+def get_user_subscription_summary(account: dict[str, Any]) -> dict[str, Any]:
+    """Compute live subscription status, auto-expire stale active subscriptions, and return summary."""
+    now = time.time()
+    account_id = int(account["id"])
+
+    if account.get("role") == "admin":
+        return {
+            "has_access": True,
+            "status": "active",
+            "status_label": "Admin",
+            "plan_name": "Administrator",
+            "is_trial": False,
+            "expires_at": None,
+            "remaining_seconds": None,
+            "remaining_days": None,
+            "remaining_text": "Unlimited",
+            "subscription_id": None,
+            "has_pending_payment": False,
+        }
+
+    expired_ids: list[int] = []
+    subs: list[dict[str, Any]] = []
+    pending_payment = None
+
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                """
+                SELECT * FROM subscriptions
+                WHERE account_id = ?
+                ORDER BY
+                    CASE status
+                        WHEN 'active' THEN 1
+                        WHEN 'suspended' THEN 2
+                        WHEN 'pending' THEN 3
+                        WHEN 'expired' THEN 4
+                        ELSE 5
+                    END,
+                    COALESCE(expires_at, 0) DESC,
+                    id DESC
+                LIMIT 10
+                """,
+                pg,
+            ),
+            (account_id,),
+        )
+        for row in cur.fetchall():
+            sd = _sub_row_to_dict(row)
+            if not sd:
+                continue
+            if sd["status"] == "active" and sd.get("expires_at") and float(sd["expires_at"]) <= now:
+                expired_ids.append(int(sd["id"]))
+                sd["status"] = "expired"
+            subs.append(sd)
+
+        if expired_ids:
+            for eid in expired_ids:
+                cur.execute(
+                    _normalize_sql(
+                        "UPDATE subscriptions SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'active'",
+                        pg,
+                    ),
+                    (now, eid),
+                )
+
+        cur.execute(
+            _normalize_sql(
+                "SELECT id, plan_name, amount, currency, txid, created_at FROM payment_submissions WHERE account_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+                pg,
+            ),
+            (account_id,),
+        )
+        prow = cur.fetchone()
+        pending_payment = dict(prow) if prow is not None else None
+
+    # Find currently active non-expired subscription
+    active_sub = next(
+        (s for s in subs if s["status"] == "active" and (not s.get("expires_at") or float(s["expires_at"]) > now)),
+        None,
+    )
+    if active_sub:
+        exp = float(active_sub["expires_at"]) if active_sub.get("expires_at") else None
+        rem_sec = max(0.0, exp - now) if exp else None
+        rem_days = int((rem_sec + 86399) // 86400) if rem_sec is not None else None
+        return {
+            "has_access": True,
+            "status": "active",
+            "status_label": "Free Trial" if active_sub["is_trial"] else "Active",
+            "plan_name": active_sub["plan_name"],
+            "is_trial": active_sub["is_trial"],
+            "expires_at": exp,
+            "remaining_seconds": rem_sec,
+            "remaining_days": rem_days,
+            "remaining_text": format_remaining_time(rem_sec) if rem_sec is not None else "Active",
+            "subscription_id": active_sub["id"],
+            "has_pending_payment": pending_payment is not None,
+            "pending_payment": pending_payment,
+        }
+
+    # No active sub — report latest relevant status
+    latest = subs[0] if subs else None
+    if pending_payment:
+        status = "pending"
+        label = "Pending Verification"
+        plan_name = pending_payment["plan_name"]
+    elif latest:
+        status = latest["status"]
+        label = status.title()
+        plan_name = latest["plan_name"]
+    else:
+        status = "expired"
+        label = "No Active Plan"
+        plan_name = "None"
+
+    return {
+        "has_access": False,
+        "status": status,
+        "status_label": label,
+        "plan_name": plan_name,
+        "is_trial": bool(latest["is_trial"]) if latest else False,
+        "expires_at": latest.get("expires_at") if latest else None,
+        "remaining_seconds": 0.0,
+        "remaining_days": 0,
+        "remaining_text": "Expired" if status == "expired" else label,
+        "subscription_id": latest["id"] if latest else None,
+        "has_pending_payment": pending_payment is not None,
+        "pending_payment": pending_payment,
+    }
+
+
+def list_user_subscriptions(account_id: int) -> list[dict[str, Any]]:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                "SELECT * FROM subscriptions WHERE account_id = ? ORDER BY created_at DESC",
+                pg,
+            ),
+            (account_id,),
+        )
+        return [_sub_row_to_dict(r) for r in cur.fetchall() if r is not None]  # type: ignore[return-value]
+
+
+def list_all_subscriptions(*, limit: int = 200) -> list[dict[str, Any]]:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                """
+                SELECT s.*, a.userid, a.name AS user_name, a.email AS user_email
+                FROM subscriptions s
+                JOIN accounts a ON a.id = s.account_id
+                ORDER BY s.created_at DESC
+                LIMIT ?
+                """,
+                pg,
+            ),
+            (limit,),
+        )
+        out = []
+        for r in cur.fetchall():
+            d = _sub_row_to_dict(r)
+            if d:
+                out.append(d)
+        return out
+
+
+def activate_manual_subscription(
+    *,
+    account_id: int,
+    duration_days: int,
+    plan_id: int | None = None,
+    plan_name: str | None = None,
+    notes: str = "",
+) -> dict[str, Any]:
+    """Manually activate a subscription for an account by number of days."""
+    days = int(duration_days)
+    if days < 1 or days > 3650:
+        raise ValueError("Duration must be between 1 and 3650 days.")
+
+    acc = get_account_by_id(account_id)
+    if not acc:
+        raise ValueError("Account not found.")
+
+    currency = get_app_settings().get("currency", "BDT")
+    price = 0.0
+    resolved_name = (plan_name or f"Manual Plan ({days} days)").strip()
+    resolved_plan_id = None
+    if plan_id:
+        plan = get_subscription_plan_by_id(int(plan_id))
+        if plan:
+            resolved_plan_id = plan["id"]
+            resolved_name = plan["name"]
+            price = plan["price"]
+            currency = plan["currency"]
+
+    now = time.time()
+    expires_at = now + (days * 86400.0)
+    with _db_cursor() as (cur, pg):
+        if pg:
+            cur.execute(
+                """
+                INSERT INTO subscriptions
+                    (account_id, plan_id, plan_name, plan_price, plan_currency,
+                     duration_days, status, is_trial, starts_at, expires_at,
+                     source, notes, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, 'active', FALSE, %s, %s, 'manual', %s, %s, %s)
+                RETURNING *
+                """,
+                (account_id, resolved_plan_id, resolved_name, price, currency, days, now, expires_at, notes.strip(), now, now),
+            )
+            return _sub_row_to_dict(cur.fetchone())  # type: ignore[return-value]
+        cur.execute(
+            """
+            INSERT INTO subscriptions
+                (account_id, plan_id, plan_name, plan_price, plan_currency,
+                 duration_days, status, is_trial, starts_at, expires_at,
+                 source, notes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'active', 0, ?, ?, 'manual', ?, ?, ?)
+            """,
+            (account_id, resolved_plan_id, resolved_name, price, currency, days, now, expires_at, notes.strip(), now, now),
+        )
+        sid = cur.lastrowid
+        cur.execute("SELECT * FROM subscriptions WHERE id = ?", (sid,))
+        return _sub_row_to_dict(cur.fetchone())  # type: ignore[return-value]
+
+
+def extend_user_subscription(account_id: int, extra_days: int) -> dict[str, Any]:
+    """Extend the user's current active subscription (or create a new manual one if expired)."""
+    days = int(extra_days)
+    if days < 1 or days > 3650:
+        raise ValueError("Extension days must be between 1 and 3650.")
+    now = time.time()
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                """
+                SELECT * FROM subscriptions
+                WHERE account_id = ? AND status = 'active'
+                ORDER BY COALESCE(expires_at, 0) DESC
+                LIMIT 1
+                """,
+                pg,
+            ),
+            (account_id,),
+        )
+        row = cur.fetchone()
+        if row:
+            sub = _sub_row_to_dict(row)
+            base_exp = max(now, float(sub["expires_at"] or now))  # type: ignore[index]
+            new_exp = base_exp + (days * 86400.0)
+            new_dur = int(sub["duration_days"] or 0) + days  # type: ignore[index]
+            cur.execute(
+                _normalize_sql(
+                    "UPDATE subscriptions SET expires_at = ?, duration_days = ?, updated_at = ? WHERE id = ?",
+                    pg,
+                ),
+                (new_exp, new_dur, now, sub["id"]),  # type: ignore[index]
+            )
+            cur.execute(
+                _normalize_sql("SELECT * FROM subscriptions WHERE id = ?", pg),
+                (sub["id"],),  # type: ignore[index]
+            )
+            return _sub_row_to_dict(cur.fetchone())  # type: ignore[return-value]
+    return activate_manual_subscription(
+        account_id=account_id,
+        duration_days=days,
+        notes=f"Extended/Activated by admin (+{days} days)",
+    )
+
+
+def set_subscription_status(subscription_id: int, status: str) -> None:
+    if status not in ("pending", "active", "expired", "rejected", "suspended"):
+        raise ValueError("Invalid subscription status.")
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                "UPDATE subscriptions SET status = ?, updated_at = ? WHERE id = ?",
+                pg,
+            ),
+            (status, time.time(), subscription_id),
+        )
+
+
+def suspend_user_active_subscriptions(account_id: int) -> int:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                "UPDATE subscriptions SET status = 'suspended', updated_at = ? WHERE account_id = ? AND status = 'active'",
+                pg,
+            ),
+            (time.time(), account_id),
+        )
+        return int(cur.rowcount or 0)
+
+
+# ---------------------------------------------------------------------------
+# Payment Submissions & Admin Verification (Atomic Transactions)
+# ---------------------------------------------------------------------------
+def _payment_row_to_dict(row: Any) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    d = dict(row)
+    d["amount"] = float(d.get("amount") or 0.0)
+    d["duration_days"] = int(d.get("duration_days") or 0)
+    return d
+
+
+def submit_payment_request(
+    *,
+    account_id: int,
+    plan_id: int,
+    txid: str,
+    payment_phone: str,
+) -> dict[str, Any]:
+    """Create a Pending payment submission with snapshot of plan details and duplicate TXID guard."""
+    clean_txid = (txid or "").strip().upper()
+    clean_phone = (payment_phone or "").strip()
+    if len(clean_txid) < 4 or len(clean_txid) > 80:
+        raise ValueError("Please enter a valid Transaction ID (TXID).")
+    if not clean_phone or not _PHONE_RE.match(clean_phone):
+        raise ValueError("Please enter a valid payment sender phone number.")
+
+    plan = get_subscription_plan_by_id(int(plan_id))
+    if not plan or not plan["is_active"]:
+        raise ValueError("Selected subscription plan is not available.")
+
+    now = time.time()
+    try:
+        with _db_cursor() as (cur, pg):
+            cur.execute(
+                _normalize_sql(
+                    "SELECT id FROM payment_submissions WHERE LOWER(txid) = LOWER(?)",
+                    pg,
+                ),
+                (clean_txid,),
+            )
+            if cur.fetchone() is not None:
+                raise ValueError("This Transaction ID (TXID) has already been submitted.")
+
+            cur.execute(
+                _normalize_sql(
+                    "SELECT id FROM payment_submissions WHERE account_id = ? AND status = 'pending'",
+                    pg,
+                ),
+                (account_id,),
+            )
+            if cur.fetchone() is not None:
+                raise ValueError(
+                    "You already have a pending payment waiting for verification. Please wait for admin review."
+                )
+
+            if pg:
+                cur.execute(
+                    """
+                    INSERT INTO payment_submissions
+                        (account_id, plan_id, plan_name, amount, currency, duration_days,
+                         txid, payment_phone, status, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending', %s)
+                    RETURNING *
+                    """,
+                    (
+                        account_id,
+                        plan["id"],
+                        plan["name"],
+                        plan["price"],
+                        plan["currency"],
+                        plan["duration_days"],
+                        clean_txid,
+                        clean_phone,
+                        now,
+                    ),
+                )
+                return _payment_row_to_dict(cur.fetchone())  # type: ignore[return-value]
+            cur.execute(
+                """
+                INSERT INTO payment_submissions
+                    (account_id, plan_id, plan_name, amount, currency, duration_days,
+                     txid, payment_phone, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                """,
+                (
+                    account_id,
+                    plan["id"],
+                    plan["name"],
+                    plan["price"],
+                    plan["currency"],
+                    plan["duration_days"],
+                    clean_txid,
+                    clean_phone,
+                    now,
+                ),
+            )
+            pid = cur.lastrowid
+            cur.execute("SELECT * FROM payment_submissions WHERE id = ?", (pid,))
+            return _payment_row_to_dict(cur.fetchone())  # type: ignore[return-value]
+    except Exception as exc:
+        if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+            raise ValueError("This Transaction ID (TXID) has already been submitted.")
+        raise
+
+
+def list_payment_submissions(
+    *,
+    status_filter: str = "",
+    search: str = "",
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    where = []
+    params: list[Any] = []
+    sf = (status_filter or "").strip().lower()
+    if sf in ("pending", "verified", "rejected"):
+        where.append("p.status = ?")
+        params.append(sf)
+    sq = (search or "").strip()
+    if sq:
+        like = f"%{sq}%"
+        where.append("(LOWER(a.userid) LIKE LOWER(?) OR LOWER(a.email) LIKE LOWER(?) OR LOWER(p.txid) LIKE LOWER(?) OR LOWER(p.payment_phone) LIKE LOWER(?) OR LOWER(p.plan_name) LIKE LOWER(?))")
+        params.extend([like, like, like, like, like])
+    where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+    params.append(int(limit))
+
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                f"""
+                SELECT p.*, a.userid, a.name AS user_name, a.email AS user_email
+                FROM payment_submissions p
+                JOIN accounts a ON a.id = p.account_id
+                {where_sql}
+                ORDER BY p.created_at DESC
+                LIMIT ?
+                """,
+                pg,
+            ),
+            tuple(params),
+        )
+        return [_payment_row_to_dict(r) for r in cur.fetchall() if r is not None]  # type: ignore[return-value]
+
+
+def list_user_payments(account_id: int) -> list[dict[str, Any]]:
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql(
+                "SELECT * FROM payment_submissions WHERE account_id = ? ORDER BY created_at DESC",
+                pg,
+            ),
+            (account_id,),
+        )
+        return [_payment_row_to_dict(r) for r in cur.fetchall() if r is not None]  # type: ignore[return-value]
+
+
+def verify_payment_and_activate(payment_id: int, admin_id: int) -> dict[str, Any]:
+    """Atomically mark a pending payment verified and activate the subscription using its snapshot."""
+    now = time.time()
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT * FROM payment_submissions WHERE id = ?", pg),
+            (payment_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise ValueError("Payment submission not found.")
+        pay = _payment_row_to_dict(row)
+        assert pay is not None
+        if pay["status"] != "pending":
+            raise ValueError(f"Payment has already been {pay['status']}.")
+
+        # Extend from existing active non-trial expiry if present; else start now
+        cur.execute(
+            _normalize_sql(
+                """
+                SELECT expires_at FROM subscriptions
+                WHERE account_id = ? AND status = 'active' AND expires_at > ?
+                ORDER BY expires_at DESC LIMIT 1
+                """,
+                pg,
+            ),
+            (pay["account_id"], now),
+        )
+        active_row = cur.fetchone()
+        if active_row:
+            active_exp = float(active_row["expires_at"] if isinstance(active_row, dict) else active_row[0])
+            start_ts = active_exp
+        else:
+            start_ts = now
+        expires_at = start_ts + (int(pay["duration_days"]) * 86400.0)
+
+        if pg:
+            cur.execute(
+                """
+                INSERT INTO subscriptions
+                    (account_id, plan_id, plan_name, plan_price, plan_currency,
+                     duration_days, status, is_trial, starts_at, expires_at,
+                     source, notes, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, 'active', FALSE, %s, %s,
+                        'payment', %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    pay["account_id"],
+                    pay["plan_id"],
+                    pay["plan_name"],
+                    pay["amount"],
+                    pay["currency"],
+                    pay["duration_days"],
+                    now,
+                    expires_at,
+                    f"TXID: {pay['txid']}",
+                    now,
+                    now,
+                ),
+            )
+            sub_id = int(cur.fetchone()["id"])
+        else:
+            cur.execute(
+                """
+                INSERT INTO subscriptions
+                    (account_id, plan_id, plan_name, plan_price, plan_currency,
+                     duration_days, status, is_trial, starts_at, expires_at,
+                     source, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'active', 0, ?, ?,
+                        'payment', ?, ?, ?)
+                """,
+                (
+                    pay["account_id"],
+                    pay["plan_id"],
+                    pay["plan_name"],
+                    pay["amount"],
+                    pay["currency"],
+                    pay["duration_days"],
+                    now,
+                    expires_at,
+                    f"TXID: {pay['txid']}",
+                    now,
+                    now,
+                ),
+            )
+            sub_id = int(cur.lastrowid)
+
+        cur.execute(
+            _normalize_sql(
+                """
+                UPDATE payment_submissions
+                SET status = 'verified', reviewed_by = ?, reviewed_at = ?, subscription_id = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                pg,
+            ),
+            (admin_id, now, sub_id, payment_id),
+        )
+        return {"payment_id": payment_id, "subscription_id": sub_id, "expires_at": expires_at}
+
+
+def reject_payment_request(payment_id: int, admin_id: int, reason: str = "") -> None:
+    now = time.time()
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("SELECT status FROM payment_submissions WHERE id = ?", pg),
+            (payment_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise ValueError("Payment submission not found.")
+        st = row["status"] if isinstance(row, dict) else row[0]
+        if st != "pending":
+            raise ValueError(f"Payment has already been {st}.")
+        cur.execute(
+            _normalize_sql(
+                """
+                UPDATE payment_submissions
+                SET status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                pg,
+            ),
+            ((reason or "").strip()[:300], admin_id, now, payment_id),
         )
