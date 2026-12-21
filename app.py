@@ -6,6 +6,7 @@ import io
 import logging
 import os
 import secrets
+import threading
 import time
 import webbrowser
 from functools import wraps
@@ -638,23 +639,59 @@ def api_save_more_values():
     return jsonify({"ok": True})
 
 
+# ---------------------------------------------------------------------------
+# Preview speed-up: cache template/fonts, serialize PyMuPDF work (not thread-safe)
+# ---------------------------------------------------------------------------
+_RENDER_LOCK = threading.Lock()
+_TMPL_CACHE: dict[str, tuple[tuple, dict[str, Any]]] = {}
+_FONT_CACHE: dict[str, Any] = {"key": None, "fonts": []}
+PREVIEW_DPI = 120
+_perf_log = logging.getLogger("gunicorn.error")  # gunicorn-এর লগে দেখা যায়
+
+
+def _cached_template(slug: str) -> dict[str, Any] | None:
+    meta = get_custom_template_by_slug(slug, include_pdf=False)
+    if not meta:
+        return None
+    key = (meta["id"], meta.get("updated_at"))
+    hit = _TMPL_CACHE.get(slug)
+    if hit and hit[0] == key:
+        return hit[1]
+    full = get_custom_template_by_slug(slug, include_pdf=True)
+    if full:
+        if len(_TMPL_CACHE) >= 4:
+            _TMPL_CACHE.pop(next(iter(_TMPL_CACHE)))
+        _TMPL_CACHE[slug] = (key, full)
+    return full
+
+
+def _cached_fonts() -> list[dict[str, Any]]:
+    meta = list_custom_fonts(include_bytes=False)
+    key = tuple((f["id"], f["created_at"]) for f in meta)
+    if _FONT_CACHE["key"] != key:
+        _FONT_CACHE["fonts"] = list_custom_fonts(include_bytes=True) if meta else []
+        _FONT_CACHE["key"] = key
+    return _FONT_CACHE["fonts"]
+
+
 def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
     country = payload["country"]
     if country == "dubai":
-        pdf_bytes = build_license_pdf_bytes(
-            license_number=payload["license_number"],
-            company_name=payload["company_name"],
-            company_type=payload["company_type"],
-            tax_registration=payload["tax_registration"],
-            address=payload["address"],
-            manager_name=payload["manager_name"],
-            phone_number=payload["phone_number"],
-            field_fonts=payload.get("field_fonts"),
-        )
+        with _RENDER_LOCK:
+            pdf_bytes = build_license_pdf_bytes(
+                license_number=payload["license_number"],
+                company_name=payload["company_name"],
+                company_type=payload["company_type"],
+                tax_registration=payload["tax_registration"],
+                address=payload["address"],
+                manager_name=payload["manager_name"],
+                phone_number=payload["phone_number"],
+                field_fonts=payload.get("field_fonts"),
+            )
         filename = sanitize_filename(payload["company_name"])
         return pdf_bytes, filename
 
-    tmpl = get_custom_template_by_slug(country, include_pdf=True)
+    tmpl = _cached_template(country)
     if not tmpl:
         raise ValueError(f"Unknown template country: {country}")
 
@@ -666,13 +703,16 @@ def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
         if is_more and fid not in values and fid in saved_more:
             values[fid] = saved_more[fid]
 
-    custom_fonts = list_custom_fonts(include_bytes=True)
-    pdf_bytes = build_custom_template_pdf_bytes(
-        pdf_bytes=tmpl["pdf_bytes"],
-        fields_config=tmpl["fields"],
-        values=values,
-        custom_fonts=custom_fonts,
-    )
+    custom_fonts = _cached_fonts()
+    _t0 = time.perf_counter()
+    with _RENDER_LOCK:
+        pdf_bytes = build_custom_template_pdf_bytes(
+            pdf_bytes=tmpl["pdf_bytes"],
+            fields_config=tmpl["fields"],
+            values=values,
+            custom_fonts=custom_fonts,
+        )
+    _perf_log.info("build_pdf %s %.0f ms", country, (time.perf_counter() - _t0) * 1000)
 
     filename_base = ""
     for field in tmpl["fields"]:
@@ -705,7 +745,10 @@ def api_preview():
         pdf_bytes, _ = _render_pdf_from_payload(payload)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
-    png_bytes = render_pdf_page_png(pdf_bytes, page_index=page_index, dpi=150)
+    _t1 = time.perf_counter()
+    with _RENDER_LOCK:
+        png_bytes = render_pdf_page_png(pdf_bytes, page_index=page_index, dpi=PREVIEW_DPI)
+    _perf_log.info("render_png %.0f ms", (time.perf_counter() - _t1) * 1000)
     return send_file(
         io.BytesIO(png_bytes),
         mimetype="image/png",

@@ -723,42 +723,45 @@
       return false;
     }
 
-    async function refreshPreview() {
-      if (activeController) {
-        activeController.abort();
-      }
-      activeController = new AbortController();
-      els.previewStatus.textContent = "Updating preview...";
+    let previewBusy = false;
+let previewDirty = false;
 
-      try {
-        const res = await fetch(`/api/preview?page=${currentPage}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Tab-Id": getClientId(),
-          },
-          body: JSON.stringify(getPayload()),
-          signal: activeController.signal,
-        });
-        if (await handleUnauthorized(res)) return;
-        if (!res.ok) throw new Error("Preview failed");
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-        currentBlobUrl = url;
-        els.previewImage.src = url;
-        els.previewStatus.textContent = `Page ${currentPage + 1} of ${TOTAL_PAGES} • Synced`;
-      } catch (err) {
-        if (err.name !== "AbortError") {
-          els.previewStatus.textContent = "Preview error";
-        }
-      }
-    }
+async function refreshPreview() {
+  if (previewBusy) { previewDirty = true; return; }
+  previewBusy = true;
+  els.previewStatus.textContent = "Updating preview...";
+  const ctl = new AbortController();
+  const killer = setTimeout(() => ctl.abort(), 45000);
+  try {
+    do {
+      previewDirty = false;
+      const res = await fetch(`/api/preview?page=${currentPage}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Tab-Id": getClientId() },
+        body: JSON.stringify(getPayload()),
+        signal: ctl.signal,
+      });
+      if (await handleUnauthorized(res)) return;
+      if (!res.ok) throw new Error("Preview failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+      currentBlobUrl = url;
+      els.previewImage.src = url;
+    } while (previewDirty);
+    els.previewStatus.textContent = `Page ${currentPage + 1} of ${TOTAL_PAGES} • Synced`;
+  } catch (err) {
+    els.previewStatus.textContent = "Preview error";
+  } finally {
+    clearTimeout(killer);
+    previewBusy = false;
+  }
+}
 
     function schedulePreview() {
       updateFilenameHint();
       clearTimeout(previewTimer);
-      previewTimer = setTimeout(refreshPreview, 220);
+      previewTimer = setTimeout(refreshPreview, 450);
     }
 
     async function randomizeFields(which) {
