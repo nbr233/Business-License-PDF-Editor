@@ -630,6 +630,7 @@
       if (!f.random_type) f.random_type = "digits";
       if (!f.random_digits) f.random_digits = 5;
       if (f.random_template === undefined) f.random_template = "";
+      if (!Array.isArray(f.random_names)) f.random_names = [];
       if (!Array.isArray(f.targets)) f.targets = [];
     });
 
@@ -697,6 +698,7 @@
         random_type: "digits",
         random_digits: 5,
         random_template: "",
+        random_names: [],
         is_more: section === "more",
         is_filename: section === "main" && !fields.some((f) => f.is_filename),
         targets: [],
@@ -819,7 +821,7 @@
       const card = document.createElement("div");
       card.className = "field-card" + (field.id === selectedFieldId ? " active" : "");
       card.addEventListener("click", (e) => {
-        if (["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) return;
+        if (["INPUT", "SELECT", "BUTTON", "TEXTAREA", "LABEL"].includes(e.target.tagName)) return;
         selectedFieldId = field.id;
         renderFields();
         renderOverlay();
@@ -966,7 +968,66 @@
           rCtrl.appendChild(patInput);
           rCtrl.appendChild(digInput);
           card.appendChild(rCtrl);
+        } else {
+          const namesWrap = document.createElement("div");
+          namesWrap.style.marginBottom = "8px";
+
+          const namesArea = document.createElement("textarea");
+          namesArea.className = "input-inline";
+          namesArea.rows = 3;
+          namesArea.style.resize = "vertical";
+          namesArea.style.fontFamily = "inherit";
+          namesArea.style.lineHeight = "1.4";
+          namesArea.placeholder = "Custom manager names (one per line)\nLeave empty to use default list";
+          namesArea.title = "Enter one manager name per line. Leave empty to use the built-in default manager names.";
+          namesArea.addEventListener("focus", () => {
+            if (selectedFieldId !== field.id) {
+              selectedFieldId = field.id;
+              renderOverlay();
+            }
+          });
+          const currentNames = Array.isArray(field.random_names) ? field.random_names : [];
+          namesArea.value = currentNames.join("\n");
+
+          const namesHint = document.createElement("div");
+          namesHint.style.fontSize = "11px";
+          namesHint.style.color = "#94a3b8";
+          namesHint.style.marginTop = "4px";
+          const updateHint = (list) => {
+            namesHint.textContent = list.length
+              ? `${list.length} custom name${list.length === 1 ? "" : "s"} configured (picks randomly from this list).`
+              : "Empty — uses built-in default manager names.";
+          };
+          updateHint(currentNames);
+
+          namesArea.addEventListener("input", () => {
+            const parsed = namesArea.value
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean);
+            field.random_names = parsed;
+            updateHint(parsed);
+          });
+
+          namesWrap.appendChild(namesArea);
+          namesWrap.appendChild(namesHint);
+          card.appendChild(namesWrap);
         }
+
+        const randomChecks = document.createElement("div");
+        randomChecks.className = "field-checks";
+        const freezeLabel = document.createElement("label");
+        freezeLabel.title = "When enabled, this field will NOT shift down when another field has 'Shift lines below (gap fill)' enabled.";
+        const freezeChk = document.createElement("input");
+        freezeChk.type = "checkbox";
+        freezeChk.checked = Boolean(field.freeze_position);
+        freezeChk.addEventListener("change", () => {
+          field.freeze_position = freezeChk.checked;
+        });
+        freezeLabel.appendChild(freezeChk);
+        freezeLabel.append(" Freeze position (ignore shift)");
+        randomChecks.appendChild(freezeLabel);
+        card.appendChild(randomChecks);
       } else {
         const checks = document.createElement("div");
         checks.className = "field-checks";

@@ -590,6 +590,15 @@ def generate_custom_field_random_value(field: dict) -> str:
     """Generate an initial or re-rolled random value for a custom template's random field."""
     rtype = (field.get("random_type") or "digits").strip().lower()
     if rtype == "manager_name":
+        raw_names = field.get("random_names")
+        if isinstance(raw_names, str):
+            custom_names = [line.strip() for line in raw_names.splitlines() if line.strip()]
+        elif isinstance(raw_names, list):
+            custom_names = [str(n).strip() for n in raw_names if str(n).strip()]
+        else:
+            custom_names = []
+        if custom_names:
+            return secrets.choice(custom_names)
         return generate_random_manager_name()
     template_str = (field.get("random_template") or "").strip()
     if not template_str:
