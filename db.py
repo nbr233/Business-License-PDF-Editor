@@ -713,12 +713,30 @@ def touch_account_last_seen(account_id: int) -> None:
         )
 
 
-def create_account(*, name: str, email: str, userid: str, role: str) -> dict[str, Any]:
+def _normalize_phone_digits(phone: str) -> str:
+    return re.sub(r"\D", "", (phone or "").strip())
+
+
+def get_account_by_phone(phone: str) -> dict[str, Any] | None:
+    target = _normalize_phone_digits(phone)
+    if not target:
+        return None
+    with _db_cursor() as (cur, _pg):
+        cur.execute("SELECT * FROM accounts WHERE phone IS NOT NULL AND TRIM(phone) <> ''")
+        for r in cur.fetchall():
+            d = _row_to_dict(r)
+            if d and _normalize_phone_digits(d.get("phone") or "") == target:
+                return d
+    return None
+
+
+def create_account(*, name: str, email: str, userid: str, role: str, phone: str = "") -> dict[str, Any]:
     """Create an admin or user with an auto-generated unique 18-character activation key."""
     clean_name = (name or "").strip()
-    clean_email = (email or "").strip()
+    clean_email = (email or "").strip().lower()
     clean_userid = (userid or "").strip()
     clean_role = (role or "").strip().lower()
+    clean_phone = (phone or "").strip()
 
     if clean_role not in ("admin", "user"):
         raise ValueError("Role must be 'admin' or 'user'.")
@@ -726,6 +744,10 @@ def create_account(*, name: str, email: str, userid: str, role: str) -> dict[str
         raise ValueError("Name, Email, and User ID are required.")
     if get_account_by_userid(clean_userid) is not None:
         raise ValueError(f"User ID '{clean_userid}' already exists.")
+    if get_accounts_by_email(clean_email):
+        raise ValueError(f"Email '{clean_email}' is already registered.")
+    if clean_phone and get_account_by_phone(clean_phone) is not None:
+        raise ValueError(f"Phone number '{clean_phone}' is already registered.")
 
     key = generate_activation_key()
     now = time.time()
@@ -733,19 +755,19 @@ def create_account(*, name: str, email: str, userid: str, role: str) -> dict[str
         if pg:
             cur.execute(
                 """
-                INSERT INTO accounts (name, email, userid, role, activation_key, is_active, created_at)
-                VALUES (%s, %s, %s, %s, %s, TRUE, %s)
+                INSERT INTO accounts (name, email, phone, userid, role, activation_key, is_active, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s)
                 RETURNING *
                 """,
-                (clean_name, clean_email, clean_userid, clean_role, key, now),
+                (clean_name, clean_email, clean_phone, clean_userid, clean_role, key, now),
             )
             return _row_to_dict(cur.fetchone())  # type: ignore[return-value]
         cur.execute(
             """
-            INSERT INTO accounts (name, email, userid, role, activation_key, is_active, created_at)
-            VALUES (?, ?, ?, ?, ?, 1, ?)
+            INSERT INTO accounts (name, email, phone, userid, role, activation_key, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?)
             """,
-            (clean_name, clean_email, clean_userid, clean_role, key, now),
+            (clean_name, clean_email, clean_phone, clean_userid, clean_role, key, now),
         )
         new_id = cur.lastrowid
         cur.execute("SELECT * FROM accounts WHERE id = ?", (new_id,))
@@ -1247,6 +1269,14 @@ def register_user_with_trial(
         )
     if get_account_by_userid(clean_username) is not None:
         raise ValueError(f"Username '{clean_username}' is already taken. Please choose another.")
+    if get_accounts_by_email(clean_email):
+        raise ValueError(
+            f"Email '{clean_email}' is already registered. Please use another email or recover your account."
+        )
+    if get_account_by_phone(clean_phone) is not None:
+        raise ValueError(
+            f"Phone number '{clean_phone}' is already registered. Please use another phone number."
+        )
 
     trial_hours = get_trial_duration_hours()
     key = generate_activation_key()
