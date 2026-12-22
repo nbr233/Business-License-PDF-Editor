@@ -235,9 +235,14 @@
     {% else %}
     <form method="POST" action="{{ url_for('register') }}">
       <div class="field">
+        <label for="name">Full Name</label>
+        <input type="text" id="name" name="name" value="{{ form_data.name }}" placeholder="e.g. John Doe" required autofocus />
+      </div>
+
+      <div class="field">
         <label for="username">Username (must be unique)</label>
         <input type="text" id="username" name="username" value="{{ form_data.username }}" placeholder="e.g. john_doe"
-          pattern="[A-Za-z0-9_.\-]{3,40}" title="3-40 letters, numbers, dot, underscore or hyphen" required autofocus />
+          pattern="[A-Za-z0-9_.\-]{3,40}" title="3-40 letters, numbers, dot, underscore or hyphen" required />
       </div>
 
       <div class="field">

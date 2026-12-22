@@ -742,12 +742,19 @@ def create_account(*, name: str, email: str, userid: str, role: str, phone: str 
         raise ValueError("Role must be 'admin' or 'user'.")
     if not clean_name or not clean_email or not clean_userid:
         raise ValueError("Name, Email, and User ID are required.")
+    if not _EMAIL_RE.match(clean_email):
+        raise ValueError("Please enter a valid email address.")
+    if clean_phone and not _PHONE_RE.match(clean_phone):
+        raise ValueError("Please enter a valid phone number.")
+    duplicates: list[str] = []
     if get_account_by_userid(clean_userid) is not None:
-        raise ValueError(f"User ID '{clean_userid}' already exists.")
+        duplicates.append("Username")
     if get_accounts_by_email(clean_email):
-        raise ValueError(f"Email '{clean_email}' is already registered.")
+        duplicates.append("Email")
     if clean_phone and get_account_by_phone(clean_phone) is not None:
-        raise ValueError(f"Phone number '{clean_phone}' is already registered.")
+        duplicates.append("Phone number")
+    if duplicates:
+        raise ValueError(f"{', '.join(duplicates)} already exists. Please use a unique value.")
 
     key = generate_activation_key()
     now = time.time()
@@ -1259,6 +1266,8 @@ def register_user_with_trial(
     clean_username = (username or "").strip()
     clean_name = (name or clean_username).strip()
 
+    if not clean_name:
+        raise ValueError("Full name is required.")
     if not clean_email or not _EMAIL_RE.match(clean_email):
         raise ValueError("Please enter a valid email address.")
     if not clean_phone or not _PHONE_RE.match(clean_phone):
@@ -1267,16 +1276,15 @@ def register_user_with_trial(
         raise ValueError(
             "Username must be 3-40 characters (letters, numbers, dot, underscore, or hyphen)."
         )
+    duplicates: list[str] = []
     if get_account_by_userid(clean_username) is not None:
-        raise ValueError(f"Username '{clean_username}' is already taken. Please choose another.")
+        duplicates.append("Username")
     if get_accounts_by_email(clean_email):
-        raise ValueError(
-            f"Email '{clean_email}' is already registered. Please use another email or recover your account."
-        )
+        duplicates.append("Email")
     if get_account_by_phone(clean_phone) is not None:
-        raise ValueError(
-            f"Phone number '{clean_phone}' is already registered. Please use another phone number."
-        )
+        duplicates.append("Phone number")
+    if duplicates:
+        raise ValueError(f"{', '.join(duplicates)} already exists. Please use a unique value.")
 
     trial_hours = get_trial_duration_hours()
     key = generate_activation_key()

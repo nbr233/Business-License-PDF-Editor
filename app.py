@@ -446,7 +446,7 @@ def login():
 def register():
     error = None
     created = None
-    form_data = {"email": "", "phone": "", "username": ""}
+    form_data = {"name": "", "email": "", "phone": "", "username": ""}
     settings = get_app_settings()
     trial_hours_raw = settings.get("trial_duration_hours", "3")
     try:
@@ -461,10 +461,11 @@ def register():
         trial_label = "3 hours"
 
     if request.method == "POST":
+        name = (request.form.get("name") or "").strip()
         email = (request.form.get("email") or "").strip()
         phone = (request.form.get("phone") or "").strip()
         username = (request.form.get("username") or "").strip()
-        form_data = {"email": email, "phone": phone, "username": username}
+        form_data = {"name": name, "email": email, "phone": phone, "username": username}
 
         ip = _get_client_ip()
         if not check_and_record_rate_limit(f"reg:{ip}", max_attempts=10, window_seconds=900):
@@ -472,11 +473,13 @@ def register():
         else:
             try:
                 account, trial_sub = register_user_with_trial(
+                    name=name,
                     email=email,
                     phone=phone,
                     username=username,
                 )
                 created = {
+                    "name": account["name"],
                     "userid": account["userid"],
                     "email": account["email"],
                     "phone": account.get("phone", ""),
@@ -1213,9 +1216,13 @@ def admin_create_account():
     role = (request.form.get("role") or "").strip().lower()
     name = (request.form.get("name") or "").strip()
     email = (request.form.get("email") or "").strip()
+    phone = (request.form.get("phone") or "").strip()
     userid = (request.form.get("userid") or "").strip()
+    if not phone:
+        flash("Phone number is required.", "error")
+        return redirect(url_for("admin_dashboard"))
     try:
-        created = create_account(name=name, email=email, userid=userid, role=role)
+        created = create_account(name=name, email=email, userid=userid, role=role, phone=phone)
         session["last_created_account"] = {
             "name": created["name"],
             "email": created["email"],
