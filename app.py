@@ -6,12 +6,11 @@ import io
 import logging
 import os
 import secrets
-import smtplib
 import threading
 import time
 import webbrowser
 from datetime import datetime
-from email.message import EmailMessage
+from email.utils import parseaddr
 from functools import wraps
 from threading import Timer
 from typing import Any, Callable
@@ -24,6 +23,7 @@ except ImportError:  # pragma: no cover
     pass
 
 import pymupdf
+import requests
 from flask import (
     Flask,
     Response,
@@ -144,40 +144,58 @@ def _smtp_configured() -> bool:
 
 
 def _send_email(*, to_email: str, subject: str, body: str) -> tuple[bool, str]:
-    """Send an email using SMTP environment variables. Returns (ok, reason)."""
-    host = (os.environ.get("SMTP_HOST") or "").strip()
-    port = int(os.environ.get("SMTP_PORT") or "587")
-    user = (os.environ.get("SMTP_USER") or "").strip()
-    password = (os.environ.get("SMTP_PASSWORD") or "").strip()
-    from_addr = (os.environ.get("SMTP_FROM") or user).strip()
-    use_tls = (os.environ.get("SMTP_USE_TLS") or "true").strip().lower() != "false"
+    """Send an email using the Brevo HTTP REST API. Returns (ok, reason)."""
+    api_key = (os.environ.get("BREVO_API_KEY") or "").strip()
+    from_addr = (
+        os.environ.get("SMTP_FROM")
+        or os.environ.get("SMTP_USER")
+        or ""
+    ).strip()
 
-    if not host or not user or not password:
-        logging.warning("SMTP not configured; skipping recovery email to %s", to_email)
+    if not api_key:
+        logging.warning("BREVO_API_KEY not configured; skipping recovery email to %s", to_email)
+        return False, "smtp_not_configured"
+    if not from_addr:
+        logging.warning("SMTP_FROM not configured; skipping recovery email to %s", to_email)
         return False, "smtp_not_configured"
 
+    sender_name, sender_email = parseaddr(from_addr)
+    sender: dict[str, str] = {"email": sender_email or from_addr}
+    if sender_name:
+        sender["name"] = sender_name
+
+    payload = {
+        "sender": sender,
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "textContent": body,
+    }
+    headers = {
+        "api-key": api_key,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
     try:
-        msg = EmailMessage()
-        msg["Subject"] = subject
-        msg["From"] = from_addr
-        msg["To"] = to_email
-        msg.set_content(body)
-        with smtplib.SMTP(host, port, timeout=15) as server:
-            if use_tls:
-                server.starttls()
-            server.login(user, password)
-            server.send_message(msg)
-        return True, "sent"
-    except smtplib.SMTPAuthenticationError as exc:
-        err_text = str(exc)
-        if "525" in err_text or "Unauthorized IP" in err_text:
+        resp = requests.post(
+            "https://api.brevo.com/v3/smtp/email",
+            json=payload,
+            headers=headers,
+            timeout=15,
+        )
+        if not (200 <= resp.status_code < 300):
             logging.error(
-                "Brevo/SMTP rejected login due to Unauthorized IP address (%s). "
-                "Add this server's outbound IP to Authorized IPs (or disable IP restriction) in your SMTP provider dashboard.",
-                err_text,
+                "Brevo API error %s sending email to %s: %s",
+                resp.status_code,
+                to_email,
+                resp.text,
             )
-            return False, "smtp_unauthorized_ip"
-        logging.exception("SMTP authentication failed for %s", to_email)
+            if "unauthorized" in resp.text.lower() and "ip" in resp.text.lower():
+                return False, "smtp_unauthorized_ip"
+            resp.raise_for_status()
+        return True, "sent"
+    except requests.RequestException:
+        logging.exception("Failed to send recovery email to %s via Brevo API", to_email)
         return False, "send_failed"
     except Exception:
         logging.exception("Failed to send recovery email to %s", to_email)
