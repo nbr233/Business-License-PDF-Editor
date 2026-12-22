@@ -219,6 +219,9 @@ def init_db() -> None:
                 "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trial_expires_at DOUBLE PRECISION"
             )
             cur.execute(
+                "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS allowed_templates TEXT"
+            )
+            cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS app_settings (
                     key TEXT PRIMARY KEY,
@@ -372,6 +375,8 @@ def init_db() -> None:
                 cur.execute("ALTER TABLE accounts ADD COLUMN trial_started_at REAL")
             if "trial_expires_at" not in cols:
                 cur.execute("ALTER TABLE accounts ADD COLUMN trial_expires_at REAL")
+            if "allowed_templates" not in cols:
+                cur.execute("ALTER TABLE accounts ADD COLUMN allowed_templates TEXT")
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS app_settings (
@@ -576,11 +581,48 @@ def init_db() -> None:
             )
 
 
+def parse_allowed_templates(raw: Any) -> list[str] | None:
+    """Parse allowed_templates column. None means unrestricted (all templates allowed)."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, list):
+        return [str(x).strip().lower() for x in raw if str(x).strip()]
+    if isinstance(raw, str):
+        try:
+            data = json.loads(raw)
+        except Exception:
+            return None
+        if isinstance(data, list):
+            return [str(x).strip().lower() for x in data if str(x).strip()]
+    return None
+
+
+def set_account_allowed_templates(account_id: int, allowed: list[str] | None) -> None:
+    """Update allowed templates for a user. Pass None to allow all templates."""
+    if allowed is None:
+        raw_val: str | None = None
+    else:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for s in allowed:
+            slug = str(s).strip().lower()
+            if slug and slug not in seen:
+                seen.add(slug)
+                cleaned.append(slug)
+        raw_val = json.dumps(cleaned)
+    with _db_cursor() as (cur, pg):
+        cur.execute(
+            _normalize_sql("UPDATE accounts SET allowed_templates = ? WHERE id = ?", pg),
+            (raw_val, account_id),
+        )
+
+
 def _row_to_dict(row: Any) -> dict[str, Any] | None:
     if row is None:
         return None
     d = dict(row)
     d["is_active"] = bool(d.get("is_active"))
+    d["allowed_templates_list"] = parse_allowed_templates(d.get("allowed_templates"))
     return d
 
 

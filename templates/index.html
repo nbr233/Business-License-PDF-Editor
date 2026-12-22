@@ -489,7 +489,7 @@
 </head>
 
 <body style="visibility: hidden;" data-is-custom="{{ 'true' if custom_template else 'false' }}"
-  data-selected-country="{{ selected_country }}"
+  data-no-templates="{{ 'true' if no_templates_assigned else 'false' }}" data-selected-country="{{ selected_country }}"
   data-country-label="{{ custom_template.country_name if custom_template else 'Business' }}"
   data-total-pages="{{ page_count }}" data-userid="{{ current_user.userid if current_user else '' }}">
   <header class="topbar">
@@ -498,7 +498,9 @@
       <div class="subtitle">
         Template:
         <span id="activeTemplateSubtitle">
-          {% if custom_template %}
+          {% if no_templates_assigned %}
+          No templates assigned
+          {% elif custom_template %}
           {{ custom_template.country_name }} — {{ custom_template.original_filename }}
           {% else %}
           {{ countries[selected_country].label }} — Aesthetic Finishes.pdf
@@ -522,7 +524,8 @@
           }}</span>
       </div>
       {% if subscription %}
-      <a href="{{ url_for('plans_page') }}" class="sub-pill {{ 'trial' if subscription.is_trial else '' }}" title="View subscription plans">
+      <a href="{{ url_for('plans_page') }}" class="sub-pill {{ 'trial' if subscription.is_trial else '' }}"
+        title="View subscription plans">
         <span>{{ subscription.status_label }}</span>
         <span>• {{ subscription.remaining_text }}</span>
       </a>
@@ -540,13 +543,19 @@
           <span>▾</span>
         </button>
         <div class="profile-dropdown" id="profileDropdown">
-          <div class="pd-row"><span>Username</span><strong>{{ current_user.userid if current_user else '' }}</strong></div>
-          <div class="pd-row"><span>Plan</span><strong>{{ subscription.plan_name if subscription else '—' }}</strong></div>
-          <div class="pd-row"><span>Remaining</span><strong>{{ subscription.remaining_text if subscription else '—' }}</strong></div>
-          <div class="pd-row"><span>Status</span><strong>{{ subscription.status_label if subscription else '—' }}</strong></div>
+          <div class="pd-row"><span>Username</span><strong>{{ current_user.userid if current_user else '' }}</strong>
+          </div>
+          <div class="pd-row"><span>Plan</span><strong>{{ subscription.plan_name if subscription else '—' }}</strong>
+          </div>
+          <div class="pd-row"><span>Remaining</span><strong>{{ subscription.remaining_text if subscription else '—'
+              }}</strong></div>
+          <div class="pd-row"><span>Status</span><strong>{{ subscription.status_label if subscription else '—'
+              }}</strong></div>
           <div class="pd-actions">
-            <a href="{{ url_for('plans_page') }}" style="background:#eff6ff;color:#0369a1;border:1px solid #bfdbfe;">Subscription Plans</a>
-            <a href="{{ url_for('logout') }}" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">Logout</a>
+            <a href="{{ url_for('plans_page') }}"
+              style="background:#eff6ff;color:#0369a1;border:1px solid #bfdbfe;">Subscription Plans</a>
+            <a href="{{ url_for('logout') }}"
+              style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">Logout</a>
           </div>
         </div>
       </div>
@@ -554,6 +563,15 @@
   </header>
 
   <main class="layout">
+    {% if no_templates_assigned %}
+    <section class="card" style="grid-column:1 / -1;max-width:560px;margin:40px auto;text-align:center;padding:32px;">
+      <h2 style="margin-top:0;color:#0f172a;">No Templates Assigned</h2>
+      <p style="color:#64748b;line-height:1.5;">Your account currently does not have access to any templates. Please
+        contact the administrator to assign templates to your account.</p>
+      <a href="{{ url_for('plans_page') }}" class="btn-secondary"
+        style="text-decoration:none;display:inline-flex;margin-top:12px;">View Subscription Status</a>
+    </section>
+    {% else %}
     <section class="card">
       {% if not custom_template %}
       <div class="section-header">
@@ -731,11 +749,13 @@
         <img id="previewImage" alt="Live PDF preview" />
       </div>
     </section>
+    {% endif %}
   </main>
 
   <script>
     const bodyDataset = document.body.dataset;
     const IS_CUSTOM_TEMPLATE = bodyDataset.isCustom === "true";
+    const NO_TEMPLATES_ASSIGNED = bodyDataset.noTemplates === "true";
     const SELECTED_COUNTRY = bodyDataset.selectedCountry || "dubai";
     const CUSTOM_COUNTRY_LABEL = bodyDataset.countryLabel || "Business";
     const TOTAL_PAGES = parseInt(bodyDataset.totalPages || "3", 10) || 3;
@@ -837,52 +857,60 @@
       return false;
     }
 
-    let previewBusy = false;
-    let previewDirty = false;
+    const PREVIEW_DEBOUNCE_MS = 600;
     let lastPreviewKey = "";
 
     async function refreshPreview(force = false) {
-      if (previewBusy) { previewDirty = true; return; }
+      if (NO_TEMPLATES_ASSIGNED || !els.previewStatus || !els.previewImage) return;
       const payload = getPayload();
       const key = currentPage + "|" + JSON.stringify(payload);
       if (!force && key === lastPreviewKey) return;
-      previewBusy = true;
-      els.previewStatus.textContent = "Updating preview...";
+
+      // Cancel any previous in-flight preview request before starting a new one
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+      }
       const ctl = new AbortController();
+      activeController = ctl;
       const killer = setTimeout(() => ctl.abort(), 45000);
+
+      els.previewStatus.textContent = "Updating preview...";
       try {
-        do {
-          previewDirty = false;
-          const curPayload = getPayload();
-          const curKey = currentPage + "|" + JSON.stringify(curPayload);
-          const res = await fetch(`/api/preview?page=${currentPage}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Tab-Id": getClientId() },
-            body: JSON.stringify(curPayload),
-            signal: ctl.signal,
-          });
-          if (await handleUnauthorized(res)) return;
-          if (!res.ok) throw new Error("Preview failed");
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-          currentBlobUrl = url;
-          els.previewImage.src = url;
-          lastPreviewKey = curKey;
-        } while (previewDirty);
+        const res = await fetch(`/api/preview?page=${currentPage}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Tab-Id": getClientId() },
+          body: JSON.stringify(payload),
+          signal: ctl.signal,
+        });
+        if (await handleUnauthorized(res)) return;
+        if (!res.ok) throw new Error("Preview failed");
+        const blob = await res.blob();
+        if (ctl.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+        currentBlobUrl = url;
+        els.previewImage.src = url;
+        lastPreviewKey = key;
         els.previewStatus.textContent = `Page ${currentPage + 1} of ${TOTAL_PAGES} • Synced`;
       } catch (err) {
+        if (err && err.name === "AbortError") {
+          // Intentionally cancelled by a newer preview request
+          return;
+        }
         els.previewStatus.textContent = "Preview error";
       } finally {
         clearTimeout(killer);
-        previewBusy = false;
+        if (activeController === ctl) {
+          activeController = null;
+        }
       }
     }
 
     function schedulePreview() {
       updateFilenameHint();
       clearTimeout(previewTimer);
-      previewTimer = setTimeout(refreshPreview, 380);
+      previewTimer = setTimeout(refreshPreview, PREVIEW_DEBOUNCE_MS);
     }
 
     let randBusy = false;
@@ -1085,7 +1113,8 @@
         document.querySelectorAll(".page-tab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         currentPage = parseInt(btn.dataset.page, 10);
-        refreshPreview();
+        clearTimeout(previewTimer);
+        refreshPreview(true);
       });
     });
 

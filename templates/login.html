@@ -236,26 +236,21 @@
     </div>
 
     <div class="recovery-box {{ 'open' if show_recovery else '' }}" id="recoveryBox">
-      <div class="recovery-tabs">
-        <button type="button" class="rec-tab active" data-rec-tab="username">Forgot Username</button>
-        <button type="button" class="rec-tab" data-rec-tab="key">Forgot Activation Key</button>
+      <div style="font-size:13px;font-weight:600;color:#0f172a;margin-bottom:8px;">
+        Account Recovery (Username &amp; Activation Key)
       </div>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;line-height:1.45;">
+        Enter your registered email address and we will send both your <strong>Username</strong> and <strong>Activation
+          Key</strong> to your inbox.
+      </p>
       <div id="recoveryMsg"></div>
 
-      <form id="recoverUsernameForm">
+      <form id="recoverKeyForm">
         <div class="field">
-          <label for="recActivationKey">Enter your Activation Key</label>
-          <input type="text" id="recActivationKey" placeholder="18-character Activation Key" required />
-        </div>
-        <button type="submit" class="btn-submit" style="padding:10px;">Send Username to Email</button>
-      </form>
-
-      <form id="recoverKeyForm" style="display:none;">
-        <div class="field">
-          <label for="recEmail">Enter your Registered Email Address</label>
+          <label for="recEmail">Registered Email Address</label>
           <input type="email" id="recEmail" placeholder="you@example.com" required />
         </div>
-        <button type="submit" class="btn-submit" style="padding:10px;">Send Activation Key to Email</button>
+        <button type="submit" class="btn-submit" style="padding:10px;">Send Username &amp; Key to Email</button>
       </form>
     </div>
 
@@ -278,26 +273,10 @@
       const toggleBtn = document.getElementById("toggleRecoveryBtn");
       const recBox = document.getElementById("recoveryBox");
       const recMsg = document.getElementById("recoveryMsg");
-      const uForm = document.getElementById("recoverUsernameForm");
       const kForm = document.getElementById("recoverKeyForm");
 
       toggleBtn.addEventListener("click", () => {
         recBox.classList.toggle("open");
-      });
-
-      document.querySelectorAll(".rec-tab").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.querySelectorAll(".rec-tab").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          recMsg.innerHTML = "";
-          if (btn.dataset.recTab === "username") {
-            uForm.style.display = "block";
-            kForm.style.display = "none";
-          } else {
-            uForm.style.display = "none";
-            kForm.style.display = "block";
-          }
-        });
       });
 
       async function postRecovery(url, payload, submitBtn, defaultLabel) {
@@ -324,17 +303,6 @@
         }
       }
 
-      uForm.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const btn = uForm.querySelector("button");
-        postRecovery(
-          "/api/recover/username",
-          { activation_key: document.getElementById("recActivationKey").value.trim() },
-          btn,
-          "Send Username to Email"
-        );
-      });
-
       kForm.addEventListener("submit", (e) => {
         e.preventDefault();
         const btn = kForm.querySelector("button");
@@ -342,7 +310,7 @@
           "/api/recover/key",
           { email: document.getElementById("recEmail").value.trim() },
           btn,
-          "Send Activation Key to Email"
+          "Send Username & Key to Email"
         );
       });
     })();

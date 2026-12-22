@@ -79,6 +79,7 @@ from db import (
     register_user_with_trial,
     reject_payment_request,
     save_user_more_values,
+    set_account_allowed_templates,
     set_subscription_status,
     start_user_session,
     submit_payment_request,
@@ -104,6 +105,7 @@ from pdf_editor import (
     generate_random_tax_registration,
     get_pdf_page_count,
     render_pdf_page_png,
+    render_pdf_page_preview_jpeg,
     sanitize_filename,
 )
 
@@ -166,6 +168,17 @@ def _send_email(*, to_email: str, subject: str, body: str) -> tuple[bool, str]:
             server.login(user, password)
             server.send_message(msg)
         return True, "sent"
+    except smtplib.SMTPAuthenticationError as exc:
+        err_text = str(exc)
+        if "525" in err_text or "Unauthorized IP" in err_text:
+            logging.error(
+                "Brevo/SMTP rejected login due to Unauthorized IP address (%s). "
+                "Add this server's outbound IP to Authorized IPs (or disable IP restriction) in your SMTP provider dashboard.",
+                err_text,
+            )
+            return False, "smtp_unauthorized_ip"
+        logging.exception("SMTP authentication failed for %s", to_email)
+        return False, "send_failed"
     except Exception:
         logging.exception("Failed to send recovery email to %s", to_email)
         return False, "send_failed"
@@ -308,6 +321,38 @@ def _get_all_countries() -> dict[str, dict[str, Any]]:
                 "id": tmpl["id"],
             }
     return countries
+
+
+def _get_allowed_countries_for_user(user: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    all_countries = _get_all_countries()
+    if user.get("role") == "admin":
+        return all_countries
+    allowed = user.get("allowed_templates_list")
+    if allowed is None:
+        return all_countries
+    allowed_set = set(allowed)
+    return {slug: meta for slug, meta in all_countries.items() if slug in allowed_set}
+
+
+def _is_country_allowed_for_user(user: dict[str, Any], country_slug: str) -> bool:
+    if user.get("role") == "admin":
+        return True
+    allowed = user.get("allowed_templates_list")
+    if allowed is None:
+        return True
+    return country_slug in set(allowed)
+
+
+def _parse_allowed_templates_from_form() -> list[str] | None:
+    """Parse template access mode/checkboxes from an admin form.
+    Returns None for 'all templates', or a list of allowed slugs.
+    """
+    mode = (request.form.get("template_access_mode") or "").strip().lower()
+    if mode == "all":
+        return None
+    if mode == "selected":
+        return [s.strip().lower() for s in request.form.getlist("allowed_templates") if s.strip()]
+    return None
 
 
 def _extract_payload() -> dict[str, Any]:
@@ -491,23 +536,55 @@ def api_recover_key():
         return jsonify({"error": "Too many recovery requests for this email. Please wait 15 minutes."}), 429
 
     accounts = get_accounts_by_email(email)
+    send_ok = True
+    send_reason = "sent"
     if accounts:
-        lines = [f"Username: {a['userid']} | Activation Key: {a['activation_key']}" for a in accounts]
-        _send_email(
+        lines = [
+            f"Username: {a['userid']}\nActivation Key: {a['activation_key']}"
+            for a in accounts
+        ]
+        send_ok, send_reason = _send_email(
             to_email=email,
-            subject="Your Activation Key Recovery — Business License PDF Editor",
+            subject="Account Recovery (Username & Activation Key) — Business License PDF Editor",
             body=(
                 "Hello,\n\n"
-                "You requested your Activation Key(s):\n\n"
-                + "\n".join(lines)
+                "Here are your account login details:\n\n"
+                + "\n\n".join(lines)
                 + "\n\nKeep your Activation Key confidential.\n"
                 "If you did not request this, please contact support immediately.\n"
             ),
         )
+    if accounts and not send_ok:
+        if send_reason == "smtp_unauthorized_ip":
+            return (
+                jsonify(
+                    {
+                        "error": "Email server blocked this request (Unauthorized IP address). Please authorize this server IP in your Brevo/SMTP security settings."
+                    }
+                ),
+                503,
+            )
+        if send_reason == "smtp_not_configured":
+            return (
+                jsonify(
+                    {
+                        "error": "Email recovery is not configured yet. Please contact the administrator."
+                    }
+                ),
+                503,
+            )
+        return (
+            jsonify(
+                {
+                    "error": "Could not send recovery email right now. Please try again later or contact support."
+                }
+            ),
+            502,
+        )
     return jsonify(
         {
             "ok": True,
-            "message": "If an account matches that Email Address, the Activation Key has been sent to your email.",
+            "message": "If an account matches that Email Address, your Username and Activation Key have been sent to your email.",
         }
     )
 
@@ -594,10 +671,27 @@ def index():
     user = g.current_user
     sub_summary = g.subscription_summary
     active_count = max(1, update_active_users())
-    countries = _get_all_countries()
-    selected_country = (request.args.get("country") or "dubai").strip().lower()
+    countries = _get_allowed_countries_for_user(user)
+    if not countries:
+        return render_template(
+            "index.html",
+            current_user=user,
+            countries={},
+            selected_country="",
+            no_templates_assigned=True,
+            custom_template=None,
+            more_values={},
+            custom_random_values={},
+            page_count=1,
+            subscription=sub_summary,
+            initial_license=generate_random_license_number(),
+            initial_tax=generate_random_tax_registration(),
+            initial_manager=generate_random_manager_name(),
+            initial_active_users=active_count,
+        )
+    selected_country = (request.args.get("country") or next(iter(countries))).strip().lower()
     if selected_country not in countries:
-        selected_country = "dubai"
+        selected_country = next(iter(countries))
 
     custom_template = None
     more_values: dict[str, str] = {}
@@ -676,12 +770,15 @@ def admin_dashboard():
     active_section = (request.args.get("section") or "users").strip().lower()
     if active_section not in ("users", "templates", "fonts", "subscriptions"):
         active_section = "users"
+    active_panel = (request.args.get("panel") or "").strip().lower()
+    all_countries = _get_all_countries()
     return render_template(
         "admin.html",
         current_user=user,
         accounts=accounts,
         user_sub_map=user_sub_map,
         custom_templates=custom_templates,
+        all_countries=all_countries,
         custom_fonts=custom_fonts,
         plans=plans,
         max_plans=MAX_SUBSCRIPTION_PLANS,
@@ -692,6 +789,7 @@ def admin_dashboard():
         pending_payments_count=pending_payments_count,
         all_subscriptions=all_subs,
         active_section=active_section,
+        active_panel=active_panel,
         smtp_configured=_smtp_configured(),
         created_account=created_account,
         initial_active_users=active_count,
@@ -804,14 +902,35 @@ def admin_save_settings():
 @login_required(admin_only=True)
 def admin_verify_payment(payment_id: int):
     try:
-        verify_payment_and_activate(payment_id, g.current_user["id"])
-        flash("Payment verified and subscription activated!", "success")
+        res = verify_payment_and_activate(payment_id, g.current_user["id"])
+        if request.form.get("template_access_mode"):
+            account_id_raw = (request.form.get("account_id") or "").strip()
+            if account_id_raw.isdigit():
+                allowed = _parse_allowed_templates_from_form()
+                set_account_allowed_templates(int(account_id_raw), allowed)
+        flash("Payment verified, template access updated, and subscription activated!", "success")
     except ValueError as exc:
         flash(str(exc), "error")
     except Exception:
         logging.exception("Failed to verify payment")
         flash("Could not verify payment.", "error")
-    return redirect(url_for("admin_dashboard", section="subscriptions"))
+    return redirect(url_for("admin_dashboard", section="subscriptions", panel="paymentQueueCard"))
+
+
+@app.post("/admin/accounts/<int:account_id>/templates")
+@login_required(admin_only=True)
+def admin_update_account_templates(account_id: int):
+    acc = get_account_by_id(account_id)
+    if not acc:
+        flash("Account not found.", "error")
+        return redirect(url_for("admin_dashboard", section="users"))
+    allowed = _parse_allowed_templates_from_form()
+    set_account_allowed_templates(account_id, allowed)
+    if allowed is None:
+        flash(f"Updated template access for '{acc['userid']}': All templates allowed.", "success")
+    else:
+        flash(f"Updated template access for '{acc['userid']}': {len(allowed)} template(s) allowed.", "success")
+    return redirect(url_for("admin_dashboard", section="users"))
 
 
 @app.post("/admin/payments/<int:payment_id>/reject")
@@ -852,7 +971,9 @@ def admin_manual_activate_sub():
 def admin_extend_sub():
     try:
         account_id = int(request.form.get("account_id") or 0)
-        extra_days = int(request.form.get("extra_days") or 30)
+        extra_days = int(request.form.get("extra_days") or 0)
+        if extra_days < 1:
+            raise ValueError("Please enter at least 1 extra day to extend.")
         extend_user_subscription(account_id, extra_days)
         flash(f"Subscription extended by {extra_days} day(s).", "success")
     except ValueError as exc:
@@ -1134,6 +1255,8 @@ def admin_delete_account(account_id: int):
 @subscription_required
 def api_randomize():
     country = (request.args.get("country") or "dubai").strip().lower()
+    if not _is_country_allowed_for_user(g.current_user, country):
+        return jsonify({"error": "You do not have access to this template."}), 403
     if country != "dubai":
         tmpl = get_custom_template_by_slug(country, include_pdf=False)
         if not tmpl:
@@ -1185,6 +1308,8 @@ def api_save_more_values():
     values = data.get("values")
     if not country or not isinstance(values, dict):
         return jsonify({"error": "Invalid payload"}), 400
+    if not _is_country_allowed_for_user(g.current_user, country):
+        return jsonify({"error": "You do not have access to this template."}), 403
     save_user_more_values(g.current_user["id"], country, values)
     return jsonify({"ok": True})
 
@@ -1199,20 +1324,25 @@ from collections import OrderedDict
 _RENDER_LOCK = threading.Lock()
 _TMPL_CACHE: dict[str, tuple[float, tuple, dict[str, Any]]] = {}
 _FONT_CACHE: dict[str, Any] = {"ts": 0.0, "key": None, "fonts": []}
-_PREVIEW_PNG_CACHE: "OrderedDict[str, bytes]" = OrderedDict()
+_PREVIEW_CACHE: "OrderedDict[str, bytes]" = OrderedDict()
+_PREVIEW_CACHE_BYTES = 0
+_PREVIEW_CACHE_MAX_BYTES = 4 * 1024 * 1024  # Hard 4 MB cap for low-RAM Render free tier
 _PREVIEW_CACHE_LOCK = threading.Lock()
-_PREVIEW_META_TTL = 30.0
-_PREVIEW_PNG_MAX = 32
-PREVIEW_DPI = 96
+_PREVIEW_META_TTL = 60.0
+_PREVIEW_CACHE_MAX_ITEMS = 48
+PREVIEW_DPI = 72
+PREVIEW_JPEG_QUALITY = 68
 _perf_log = logging.getLogger("gunicorn.error")
 
 
 def _clear_preview_caches() -> None:
+    global _PREVIEW_CACHE_BYTES
     _TMPL_CACHE.clear()
     _FONT_CACHE["ts"] = 0.0
     _FONT_CACHE["key"] = None
     with _PREVIEW_CACHE_LOCK:
-        _PREVIEW_PNG_CACHE.clear()
+        _PREVIEW_CACHE.clear()
+        _PREVIEW_CACHE_BYTES = 0
 
 
 def _cached_template(slug: str) -> dict[str, Any] | None:
@@ -1229,7 +1359,7 @@ def _cached_template(slug: str) -> dict[str, Any] | None:
         return hit[2]
     full = get_custom_template_by_slug(slug, include_pdf=True)
     if full:
-        if len(_TMPL_CACHE) >= 8:
+        if len(_TMPL_CACHE) >= 4:
             _TMPL_CACHE.pop(next(iter(_TMPL_CACHE)))
         _TMPL_CACHE[slug] = (now, key, full)
     return full
@@ -1331,7 +1461,10 @@ def _render_pdf_from_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
 @login_required()
 @subscription_required
 def api_preview():
+    global _PREVIEW_CACHE_BYTES
     payload = _extract_payload()
+    if not _is_country_allowed_for_user(g.current_user, payload["country"]):
+        return jsonify({"error": "You do not have access to this template."}), 403
     try:
         page_index = int(request.args.get("page", 0))
     except ValueError:
@@ -1343,10 +1476,10 @@ def api_preview():
 
     cache_key = _make_preview_cache_key(g.current_user["id"], page_index, payload)
     with _PREVIEW_CACHE_LOCK:
-        cached_png = _PREVIEW_PNG_CACHE.get(cache_key)
-        if cached_png is not None:
-            _PREVIEW_PNG_CACHE.move_to_end(cache_key)
-            return send_file(io.BytesIO(cached_png), mimetype="image/png", max_age=0)
+        cached_img = _PREVIEW_CACHE.get(cache_key)
+        if cached_img is not None:
+            _PREVIEW_CACHE.move_to_end(cache_key)
+            return send_file(io.BytesIO(cached_img), mimetype="image/jpeg", max_age=15)
 
     try:
         pdf_bytes, _ = _render_pdf_from_payload(payload)
@@ -1354,18 +1487,33 @@ def api_preview():
         return jsonify({"error": str(exc)}), 404
     _t1 = time.perf_counter()
     with _RENDER_LOCK:
-        png_bytes = render_pdf_page_png(pdf_bytes, page_index=page_index, dpi=PREVIEW_DPI)
-    _perf_log.info("render_png %.0f ms", (time.perf_counter() - _t1) * 1000)
+        img_bytes = render_pdf_page_preview_jpeg(
+            pdf_bytes,
+            page_index=page_index,
+            dpi=PREVIEW_DPI,
+            quality=PREVIEW_JPEG_QUALITY,
+        )
+    del pdf_bytes
+    _perf_log.info("render_preview_jpg %.0f ms %d B", (time.perf_counter() - _t1) * 1000, len(img_bytes))
 
-    with _PREVIEW_CACHE_LOCK:
-        _PREVIEW_PNG_CACHE[cache_key] = png_bytes
-        if len(_PREVIEW_PNG_CACHE) > _PREVIEW_PNG_MAX:
-            _PREVIEW_PNG_CACHE.popitem(last=False)
+    if len(img_bytes) <= _PREVIEW_CACHE_MAX_BYTES:
+        with _PREVIEW_CACHE_LOCK:
+            old = _PREVIEW_CACHE.pop(cache_key, None)
+            if old is not None:
+                _PREVIEW_CACHE_BYTES -= len(old)
+            _PREVIEW_CACHE[cache_key] = img_bytes
+            _PREVIEW_CACHE_BYTES += len(img_bytes)
+            while (
+                len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX_ITEMS
+                or _PREVIEW_CACHE_BYTES > _PREVIEW_CACHE_MAX_BYTES
+            ):
+                _k, evicted = _PREVIEW_CACHE.popitem(last=False)
+                _PREVIEW_CACHE_BYTES -= len(evicted)
 
     return send_file(
-        io.BytesIO(png_bytes),
-        mimetype="image/png",
-        max_age=0,
+        io.BytesIO(img_bytes),
+        mimetype="image/jpeg",
+        max_age=15,
     )
 
 
@@ -1374,6 +1522,8 @@ def api_preview():
 @subscription_required
 def api_download():
     payload = _extract_payload()
+    if not _is_country_allowed_for_user(g.current_user, payload["country"]):
+        return jsonify({"error": "You do not have access to this template."}), 403
     try:
         pdf_bytes, filename = _render_pdf_from_payload(payload)
     except ValueError as exc:

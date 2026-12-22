@@ -536,11 +536,28 @@ def build_license_pdf_bytes(
 def render_pdf_page_png(pdf_bytes: bytes, page_index: int = 0, dpi: int = 60) -> bytes:
     """Render a page of generated PDF bytes to PNG for crisp live browser preview."""
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    pix = None
     try:
         idx = max(0, min(page_index, len(doc) - 1))
-        pix = doc[idx].get_pixmap(dpi=dpi)
+        pix = doc[idx].get_pixmap(dpi=dpi, alpha=False)
         return pix.tobytes("png")
     finally:
+        pix = None
+        doc.close()
+
+
+def render_pdf_page_preview_jpeg(
+    pdf_bytes: bytes, page_index: int = 0, dpi: int = 72, quality: int = 70
+) -> bytes:
+    """Render a lightweight JPEG preview (10-20x smaller than PNG) for low-RAM hosting."""
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    pix = None
+    try:
+        idx = max(0, min(page_index, len(doc) - 1))
+        pix = doc[idx].get_pixmap(dpi=dpi, alpha=False)
+        return pix.tobytes("jpeg", jpg_quality=quality)
+    finally:
+        pix = None
         doc.close()
 
 
@@ -1158,6 +1175,7 @@ def _draw_inline_reflow_target(
                 "fontname": fname,
                 "mfont": mfont,
                 "fontsize": float(run.get("fontsize") or base_fs),
+                "is_field": (run.get("type") or "static") == "field",
                 "color": tuple(float(c) for c in (run.get("color") or [0.0, 0.0, 0.0])),
             }
         )
@@ -1177,7 +1195,7 @@ def _draw_inline_reflow_target(
 
     total_w = sum(s["mfont"].text_length(s["text"], fontsize=s["fontsize"]) for s in seq)
 
-        # Overflow: shrink the whole line a little (down to 75%), never wrap.
+    # Overflow: shrink the whole line a little (down to 75%), never wrap.
     # To disable shrinking, change this to: scale = 1.0
     scale = 1.0
     if total_w > max_width:
@@ -1190,33 +1208,59 @@ def _draw_inline_reflow_target(
             w = 0.27 * fs
         return w
 
-    x = ox
-    for s in seq:
-        fs = s["fontsize"] * scale
-        mf = s["mfont"]
+    def _piece_w(s, fs: float) -> float:
         raw = s["text"]
         body = raw.strip(" ")
-
-        # শুধু স্পেস হলে আঁকবে না, কেবল x এগোবে
+        mf = s["mfont"]
         if not body:
-            x += _space_w(mf, fs) * len(raw)
-            continue
-
+            return _space_w(mf, fs) * len(raw)
         lead = len(raw) - len(raw.lstrip(" "))
         trail = len(raw) - len(raw.rstrip(" "))
+        return (_space_w(mf, fs) * lead
+                + mf.text_length(body, fontsize=fs)
+                + _space_w(mf, fs) * trail)
 
-        x += _space_w(mf, fs) * lead
-        page.insert_text(
-            (x, oy),
-            body,
-            fontname=s["fontname"],
-            fontsize=fs,
-            color=s["color"],
-        )
-        x += mf.text_length(body, fontsize=fs)
-        x += _space_w(mf, fs) * trail
+    def _draw_piece(s, x0: float, fs: float) -> float:
+        raw = s["text"]
+        body = raw.strip(" ")
+        mf = s["mfont"]
+        if not body:
+            return x0 + _space_w(mf, fs) * len(raw)
+        lead = len(raw) - len(raw.lstrip(" "))
+        trail = len(raw) - len(raw.rstrip(" "))
+        x0 += _space_w(mf, fs) * lead
+        page.insert_text((x0, oy), body, fontname=s["fontname"], fontsize=fs, color=s["color"])
+        return x0 + mf.text_length(body, fontsize=fs) + _space_w(mf, fs) * trail
 
+    # ---- FIXED MODE: suffix নিজের আসল জায়গায় থাকে, নাম ছোট হলে gap থাকে ----
+    if field.get("fixed_gap") or target.get("fixed_gap"):
+        fi = next((i for i, s in enumerate(seq) if s.get("is_field")), None)
+        bb = target.get("bbox")
+        if fi is not None and bb and len(bb) == 4:
+            pre, fld, post = seq[:fi], seq[fi], seq[fi + 1:]
+            post_w = sum(_piece_w(s, s["fontsize"]) for s in post)
+            suffix_x = float(bb[2]) - post_w
 
+            x = ox
+            for s in pre:
+                x = _draw_piece(s, x, s["fontsize"])
+
+            room = max(10.0, suffix_x - x - 2.0)
+            fsz = fld["fontsize"]
+            fw = _piece_w(fld, fsz)
+            if fw > room:
+                fsz = max(fsz * 0.6, fsz * room / fw)
+            x = _draw_piece(fld, x, fsz)
+
+            sx = max(suffix_x, x)
+            for s in post:
+                sx = _draw_piece(s, sx, s["fontsize"])
+            return
+    # ---- end FIXED MODE ----
+
+    x = ox
+    for s in seq:
+        x = _draw_piece(s, x, s["fontsize"] * scale)
 
 # ======================================================================
 # SHIFT-TEXT PATCH (appended): multi-line ফিল্ডের লাইন কমলে/বাড়লে
@@ -1265,7 +1309,7 @@ def _shifted_fields(pdf_bytes, fields_config, values, field_fonts, custom_fonts)
     try:
         caches: dict[int, dict] = {}
         for fi, field in enumerate(fields_config or []):
-            if field.get("input_type") != "multiline":
+            if field.get("input_type") != "multiline" or not field.get("shift_below"):
                 continue
             fid = str(field.get("id") or "")
             val = (values.get(fid) or "").strip()
@@ -1308,12 +1352,13 @@ def _shifted_fields(pdf_bytes, fields_config, values, field_fonts, custom_fonts)
     new_fields = []
     for fi, field in enumerate(fields_config or []):
         nf = dict(field)
+        is_frozen = bool(field.get("freeze_position"))
         nts = []
         for ti, t in enumerate(field.get("targets") or []):
             evs = events.get(int(t.get("page", 0))) or []
             bb = t.get("bbox") or t.get("redact") or [0, 0, 0, 0]
             top = float(bb[1])
-            dy = sum(d for b, d, key in evs if key != (fi, ti) and top >= b - _SHIFT_TOL)
+            dy = 0.0 if is_frozen else sum(d for b, d, key in evs if key != (fi, ti) and top >= b - _SHIFT_TOL)
             ext = max((d for b, d, key in evs if key == (fi, ti) and d > 0), default=0.0)
             nts.append(_moved_target(t, dy, ext) if (dy or ext) else t)
         nf["targets"] = nts

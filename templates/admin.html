@@ -253,6 +253,10 @@
 
     .admin-section { display: none; }
     .admin-section.active { display: block; }
+    .admin-section.single-panel > .grid-2 { grid-template-columns: 1fr; }
+    .nav-sub-link.active-panel { background: #e0f2fe; color: #0369a1; font-weight: 700; }
+    .tmpl-check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin-top: 8px; }
+    .tmpl-check-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; padding: 6px 8px; cursor: pointer; }
 
     .flash {
       padding: 11px 14px;
@@ -680,40 +684,40 @@
           <span class="nav-label"><svg><use href="#ic-users"/></svg> Users</span><span>▾</span>
         </button>
         <div class="nav-submenu">
-          <a href="#usersListCard" class="nav-sub-link" data-jump="users">All Users &amp; Actions</a>
-          <a href="#usersListCard" class="nav-sub-link" data-jump="users" data-open-modal="addUserModal">Add User / Admin</a>
+          <a href="#usersListCard" class="nav-sub-link" data-jump="users" data-panel="usersListCard">All Users &amp; Actions</a>
+          <a href="#usersListCard" class="nav-sub-link" data-jump="users" data-panel="usersListCard" data-open-modal="addUserModal">Add User / Admin</a>
         </div>
       </div>
 
       <div class="nav-menu-item {{ 'open' if active_section == 'templates' else '' }}" data-menu="templates">
-        <button type="button" class="nav-menu-btn" data-target="templates">
+        <button type="button" class="nav-menu-btn" data-target="templates" data-default-panel="uploadTemplateCard">
           <span class="nav-label"><svg><use href="#ic-doc"/></svg> Add Template</span><span>▾</span>
         </button>
         <div class="nav-submenu">
-          <a href="#uploadTemplateCard" class="nav-sub-link" data-jump="templates">Upload Country PDF</a>
-          <a href="#templatesListCard" class="nav-sub-link" data-jump="templates">Manage Templates ({{ custom_templates | length + 1 }})</a>
+          <a href="#uploadTemplateCard" class="nav-sub-link" data-jump="templates" data-panel="uploadTemplateCard">Upload Country PDF</a>
+          <a href="#templatesListCard" class="nav-sub-link" data-jump="templates" data-panel="templatesListCard">Manage Templates ({{ custom_templates | length + 1 }})</a>
         </div>
       </div>
 
       <div class="nav-menu-item {{ 'open' if active_section == 'fonts' else '' }}" data-menu="fonts">
-        <button type="button" class="nav-menu-btn" data-target="fonts">
+        <button type="button" class="nav-menu-btn" data-target="fonts" data-default-panel="uploadFontCard">
           <span class="nav-label"><svg><use href="#ic-font"/></svg> Font Upload</span><span>▾</span>
         </button>
         <div class="nav-submenu">
-          <a href="#uploadFontCard" class="nav-sub-link" data-jump="fonts">Upload .ttf / .otf</a>
-          <a href="#fontsListCard" class="nav-sub-link" data-jump="fonts">Uploaded Fonts ({{ custom_fonts | length }})</a>
+          <a href="#uploadFontCard" class="nav-sub-link" data-jump="fonts" data-panel="uploadFontCard">Upload .ttf / .otf</a>
+          <a href="#fontsListCard" class="nav-sub-link" data-jump="fonts" data-panel="fontsListCard">Uploaded Fonts ({{ custom_fonts | length }})</a>
         </div>
       </div>
 
       <div class="nav-menu-item {{ 'open' if active_section == 'subscriptions' else '' }}" data-menu="subscriptions">
-        <button type="button" class="nav-menu-btn" data-target="subscriptions">
+        <button type="button" class="nav-menu-btn" data-target="subscriptions" data-default-panel="planMgmtCard">
           <span class="nav-label"><svg><use href="#ic-card"/></svg> Subscriptions {% if pending_payments_count %}<span class="pill-count">{{ pending_payments_count }}</span>{% endif %}</span><span>▾</span>
         </button>
         <div class="nav-submenu">
-          <a href="#planMgmtCard" class="nav-sub-link" data-jump="subscriptions">Plans ({{ plans | length }}/{{ max_plans }})</a>
-          <a href="#paymentSettingsCard" class="nav-sub-link" data-jump="subscriptions">Trial &amp; Payment Settings</a>
-          <a href="#paymentQueueCard" class="nav-sub-link" data-jump="subscriptions">Payment Verification</a>
-          <a href="#subHistoryCard" class="nav-sub-link" data-jump="subscriptions">Subscription History</a>
+          <a href="#planMgmtCard" class="nav-sub-link" data-jump="subscriptions" data-panel="planMgmtCard">Plans ({{ plans | length }}/{{ max_plans }})</a>
+          <a href="#paymentSettingsCard" class="nav-sub-link" data-jump="subscriptions" data-panel="paymentSettingsCard">Trial &amp; Payment Settings</a>
+          <a href="#paymentQueueCard" class="nav-sub-link" data-jump="subscriptions" data-panel="paymentQueueCard">Payment Verification</a>
+          <a href="#subHistoryCard" class="nav-sub-link" data-jump="subscriptions" data-panel="subHistoryCard">Subscription History</a>
         </div>
       </div>
     </aside>
@@ -787,6 +791,7 @@
                   <th>Role</th>
                   <th>Activation Key</th>
                   <th>Subscription</th>
+                  <th>Templates</th>
                   <th>Status</th>
                   <th style="text-align:right;">Actions</th>
                 </tr>
@@ -825,6 +830,13 @@
                     {% endif %}
                   </td>
                   <td>
+                    {% if acc.role == 'admin' or acc.allowed_templates_list is none %}
+                    <span class="badge badge-active">All</span>
+                    {% else %}
+                    <span class="badge badge-pending">{{ acc.allowed_templates_list | length }} selected</span>
+                    {% endif %}
+                  </td>
+                  <td>
                     <span class="badge {{ 'badge-active' if acc.is_active else 'badge-blocked' }}">{{ "Active" if acc.is_active else "Blocked" }}</span>
                     {% if acc.is_online %}
                     <span class="badge badge-online" style="margin-left:3px;">Online</span>
@@ -834,8 +846,9 @@
                   </td>
                   <td style="text-align:right;">
                     <div class="actions-inline">
-                      <button type="button" class="icon-btn primary js-sub-control-btn" title="Manage Subscription"
-                        data-account-id="{{ acc.id }}" data-userid="{{ acc.userid }}">
+                      <button type="button" class="icon-btn primary js-sub-control-btn" title="Manage Subscription &amp; Templates"
+                        data-account-id="{{ acc.id }}" data-userid="{{ acc.userid }}"
+                        data-allowed-templates="{{ (acc.allowed_templates_list | tojson) if acc.allowed_templates_list is not none else 'null' }}">
                         <svg><use href="#ic-crown"/></svg>
                       </button>
                       <button type="button" class="icon-btn js-history-btn" title="View History"
@@ -1131,11 +1144,11 @@
                   <td style="text-align:right;">
                     {% if pay.status == 'pending' %}
                     <div class="actions-inline">
-                      <form method="POST" action="{{ url_for('admin_verify_payment', payment_id=pay.id) }}">
-                        <button type="submit" class="icon-btn success" title="Verify &amp; Activate">
-                          <svg><use href="#ic-check"/></svg>
-                        </button>
-                      </form>
+                      <button type="button" class="icon-btn success js-verify-pay-btn" title="Verify &amp; Activate"
+                        data-payment-id="{{ pay.id }}" data-account-id="{{ pay.account_id }}"
+                        data-userid="{{ pay.userid }}" data-txid="{{ pay.txid }}">
+                        <svg><use href="#ic-check"/></svg>
+                      </button>
                       <button type="button" class="icon-btn danger js-reject-btn" title="Reject Payment"
                         data-payment-id="{{ pay.id }}" data-txid="{{ pay.txid }}">
                         <svg><use href="#ic-x"/></svg>
@@ -1324,8 +1337,8 @@
           <div class="field" style="margin:0;">
             <label for="actPlan">Plan (Optional)</label>
             <select id="actPlan" name="plan_id">
-              <option value="">Custom Manual Plan</option>
-              {% for p in plans %}<option value="{{ p.id }}">{{ p.name }} ({{ p.duration_days }}d)</option>{% endfor %}
+              <option value="" data-days="">Custom Manual Plan</option>
+              {% for p in plans %}<option value="{{ p.id }}" data-days="{{ p.duration_days }}">{{ p.name }} ({{ p.duration_days }}d)</option>{% endfor %}
             </select>
           </div>
         </div>
@@ -1336,16 +1349,68 @@
         <input type="hidden" name="account_id" id="extAccountId" />
         <strong style="font-size:13px;display:block;margin-bottom:8px;">Extend Active Subscription</strong>
         <div style="display:flex;gap:8px;align-items:center;">
-          <input type="number" name="extra_days" min="1" max="3650" value="30" style="width:100px;padding:7px 9px;border:1px solid var(--border-strong);border-radius:8px;" required />
+          <input type="number" id="extDays" name="extra_days" min="0" max="3650" value="0" style="width:100px;padding:7px 9px;border:1px solid var(--border-strong);border-radius:8px;" required />
           <span style="font-size:12px;color:var(--muted);">extra days</span>
           <button type="submit" class="btn btn-primary btn-sm">Extend</button>
         </div>
+      </form>
+
+      <form method="POST" id="subTemplatesForm" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;">
+        <strong style="font-size:13px;display:block;margin-bottom:6px;">Allowed Templates</strong>
+        <div style="display:flex;gap:14px;font-size:12.5px;margin-bottom:6px;">
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="radio" name="template_access_mode" value="all" id="subTmplAll" checked /> All Templates
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="radio" name="template_access_mode" value="selected" id="subTmplSelected" /> Selected Only
+          </label>
+        </div>
+        <div class="tmpl-check-grid" id="subTmplCheckGrid" style="display:none;">
+          {% for slug, meta in all_countries.items() %}
+          <label class="tmpl-check-item">
+            <input type="checkbox" name="allowed_templates" value="{{ slug }}" class="js-sub-tmpl-chk" />
+            <span>{{ meta.label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm" style="margin-top:8px;">Save Template Access</button>
       </form>
 
       <form method="POST" action="{{ url_for('admin_suspend_sub') }}" class="js-confirm-form" data-confirm="Suspend all active subscriptions for this user?">
         <input type="hidden" name="account_id" id="susAccountId" />
         <button type="submit" class="btn btn-danger"><svg><use href="#ic-ban"/></svg> Suspend Active</button>
         <button type="button" class="btn btn-secondary js-close-modal" data-modal="subControlModal" style="float:right;">Close</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Verify Payment & Assign Templates Modal -->
+  <div class="modal-backdrop" id="verifyPaymentModal">
+    <div class="modal-card" style="max-width:460px;">
+      <h3>Approve Payment: <code id="verifyPayUser"></code></h3>
+      <p class="desc">TXID: <code id="verifyPayTxid"></code> — Choose which templates this user can access upon approval.</p>
+      <form method="POST" id="verifyPaymentForm">
+        <input type="hidden" name="account_id" id="verifyPayAccountId" />
+        <div style="display:flex;gap:14px;font-size:12.5px;margin-bottom:8px;">
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="radio" name="template_access_mode" value="all" id="verTmplAll" checked /> All Templates
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="radio" name="template_access_mode" value="selected" id="verTmplSelected" /> Selected Only
+          </label>
+        </div>
+        <div class="tmpl-check-grid" id="verTmplCheckGrid" style="display:none;margin-bottom:14px;">
+          {% for slug, meta in all_countries.items() %}
+          <label class="tmpl-check-item">
+            <input type="checkbox" name="allowed_templates" value="{{ slug }}" class="js-ver-tmpl-chk" />
+            <span>{{ meta.label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+          <button type="button" class="btn btn-secondary js-close-modal" data-modal="verifyPaymentModal">Cancel</button>
+          <button type="submit" class="btn btn-success"><svg><use href="#ic-check"/></svg> Approve &amp; Activate</button>
+        </div>
       </form>
     </div>
   </div>
@@ -1377,29 +1442,92 @@
       if (el) el.classList.remove("open");
     }
 
-    function switchSection(sec) {
-      document.querySelectorAll(".admin-section").forEach((s) => s.classList.remove("active"));
+    const SECTION_PANELS = {
+      users: ["usersListCard"],
+      templates: ["uploadTemplateCard", "templatesListCard"],
+      fonts: ["uploadFontCard", "fontsListCard"],
+      subscriptions: ["planMgmtCard", "paymentSettingsCard", "paymentQueueCard", "subHistoryCard"],
+    };
+
+    function switchSection(sec, panelId) {
+      const panels = SECTION_PANELS[sec] || [];
+      const chosenPanel = (panelId && panels.includes(panelId)) ? panelId : (panels[0] || "");
+
+      document.querySelectorAll(".admin-section").forEach((s) => {
+        s.classList.remove("active", "single-panel");
+      });
       const target = document.getElementById("section-" + sec);
-      if (target) target.classList.add("active");
+      if (target) {
+        target.classList.add("active");
+        if (panels.length > 1 && chosenPanel) {
+          target.classList.add("single-panel");
+        }
+      }
+      panels.forEach((pid) => {
+        const card = document.getElementById(pid);
+        if (card) {
+          card.style.display = (!chosenPanel || pid === chosenPanel) ? "" : "none";
+        }
+      });
+
       document.querySelectorAll(".nav-menu-item").forEach((m) => {
         m.classList.toggle("open", m.dataset.menu === sec);
       });
+      document.querySelectorAll(".nav-sub-link").forEach((lnk) => {
+        lnk.classList.toggle("active-panel", lnk.dataset.jump === sec && lnk.dataset.panel === chosenPanel);
+      });
+
+      if (window.history && window.history.replaceState) {
+        const u = new URL(window.location.href);
+        u.searchParams.set("section", sec);
+        if (chosenPanel) u.searchParams.set("panel", chosenPanel);
+        else u.searchParams.delete("panel");
+        window.history.replaceState({}, "", u.toString());
+      }
     }
 
     document.querySelectorAll(".nav-menu-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const menu = btn.closest(".nav-menu-item");
-        const alreadyOpen = menu.classList.contains("open");
-        switchSection(btn.dataset.target);
-        if (alreadyOpen) menu.classList.toggle("open");
+        switchSection(btn.dataset.target, btn.dataset.defaultPanel || "");
       });
     });
 
     document.querySelectorAll(".nav-sub-link").forEach((lnk) => {
-      lnk.addEventListener("click", () => {
-        if (lnk.dataset.jump) switchSection(lnk.dataset.jump);
+      lnk.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (lnk.dataset.jump) switchSection(lnk.dataset.jump, lnk.dataset.panel || "");
         if (lnk.dataset.openModal) openModal(lnk.dataset.openModal);
       });
+    });
+
+    // Apply initial exclusive panel on load
+    switchSection("{{ active_section }}", "{{ active_panel }}");
+
+    // Auto-fill Days when selecting a Plan in Manage Subscription modal
+    const actPlanSel = document.getElementById("actPlan");
+    const actDaysInput = document.getElementById("actDays");
+    if (actPlanSel && actDaysInput) {
+      actPlanSel.addEventListener("change", () => {
+        const opt = actPlanSel.options[actPlanSel.selectedIndex];
+        const d = opt ? opt.dataset.days : "";
+        if (d) actDaysInput.value = d;
+      });
+    }
+
+    // Toggle template checkbox grids
+    function syncTmplGrid(allRadioId, gridId) {
+      const allRadio = document.getElementById(allRadioId);
+      const grid = document.getElementById(gridId);
+      if (!allRadio || !grid) return;
+      grid.style.display = allRadio.checked ? "none" : "grid";
+    }
+    ["subTmplAll", "subTmplSelected"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", () => syncTmplGrid("subTmplAll", "subTmplCheckGrid"));
+    });
+    ["verTmplAll", "verTmplSelected"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", () => syncTmplGrid("verTmplAll", "verTmplCheckGrid"));
     });
 
     const userSearchInput = document.getElementById("userSearchInput");
@@ -1538,7 +1666,36 @@
         document.getElementById("actAccountId").value = subBtn.dataset.accountId;
         document.getElementById("extAccountId").value = subBtn.dataset.accountId;
         document.getElementById("susAccountId").value = subBtn.dataset.accountId;
+        document.getElementById("extDays").value = "0";
+        document.getElementById("subTemplatesForm").action = "/admin/accounts/" + subBtn.dataset.accountId + "/templates";
+        let allowed = null;
+        try {
+          allowed = JSON.parse(subBtn.dataset.allowedTemplates || "null");
+        } catch (_) {
+          allowed = null;
+        }
+        const isAll = allowed === null;
+        document.getElementById("subTmplAll").checked = isAll;
+        document.getElementById("subTmplSelected").checked = !isAll;
+        const allowedSet = new Set(Array.isArray(allowed) ? allowed : []);
+        document.querySelectorAll(".js-sub-tmpl-chk").forEach((chk) => {
+          chk.checked = !isAll && allowedSet.has(chk.value);
+        });
+        syncTmplGrid("subTmplAll", "subTmplCheckGrid");
         openModal("subControlModal");
+        return;
+      }
+      const verBtn = e.target.closest(".js-verify-pay-btn");
+      if (verBtn) {
+        document.getElementById("verifyPayUser").textContent = verBtn.dataset.userid || "";
+        document.getElementById("verifyPayTxid").textContent = verBtn.dataset.txid || "";
+        document.getElementById("verifyPayAccountId").value = verBtn.dataset.accountId || "";
+        document.getElementById("verifyPaymentForm").action = "/admin/payments/" + verBtn.dataset.paymentId + "/verify";
+        document.getElementById("verTmplAll").checked = true;
+        document.getElementById("verTmplSelected").checked = false;
+        document.querySelectorAll(".js-ver-tmpl-chk").forEach((chk) => (chk.checked = false));
+        syncTmplGrid("verTmplAll", "verTmplCheckGrid");
+        openModal("verifyPaymentModal");
         return;
       }
       const histBtn = e.target.closest(".js-history-btn");

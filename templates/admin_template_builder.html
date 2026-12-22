@@ -473,7 +473,8 @@
       gap: 12px;
       margin-bottom: 12px;
     }
-        .bold-toggle {
+
+    .bold-toggle {
       flex: 0 0 auto;
       width: 34px;
       border: 1px solid var(--border);
@@ -495,7 +496,6 @@
       border-color: var(--primary);
       color: #ffffff;
     }
-
   </style>
 </head>
 
@@ -888,7 +888,7 @@
       controls.appendChild(secSelect);
       card.appendChild(controls);
 
-            const fontRow = document.createElement("div");
+      const fontRow = document.createElement("div");
       fontRow.style.marginBottom = "8px";
       fontRow.style.display = "flex";
       fontRow.style.gap = "6px";
@@ -982,8 +982,44 @@
         typeSel.value = field.input_type || "text";
         typeSel.addEventListener("change", () => {
           field.input_type = typeSel.value;
+          renderFields();
         });
         checks.appendChild(typeSel);
+        const fixedLabel = document.createElement("label");
+        const fixedChk = document.createElement("input");
+        fixedChk.type = "checkbox";
+        fixedChk.checked = Boolean(field.fixed_gap);
+        fixedChk.addEventListener("change", () => {
+          field.fixed_gap = fixedChk.checked;
+        });
+        fixedLabel.appendChild(fixedChk);
+        fixedLabel.append(" Fixed position (gap থাকবে)");
+        checks.appendChild(fixedLabel);
+
+        if ((field.input_type || "text") === "multiline") {
+          const shiftLabel = document.createElement("label");
+          const shiftChk = document.createElement("input");
+          shiftChk.type = "checkbox";
+          shiftChk.checked = Boolean(field.shift_below);
+          shiftChk.addEventListener("change", () => {
+            field.shift_below = shiftChk.checked;
+          });
+          shiftLabel.appendChild(shiftChk);
+          shiftLabel.append(" Shift lines below (gap fill)");
+          checks.appendChild(shiftLabel);
+        }
+
+        const freezeLabel = document.createElement("label");
+        freezeLabel.title = "When enabled, this field will NOT shift down when another field has 'Shift lines below (gap fill)' enabled.";
+        const freezeChk = document.createElement("input");
+        freezeChk.type = "checkbox";
+        freezeChk.checked = Boolean(field.freeze_position);
+        freezeChk.addEventListener("change", () => {
+          field.freeze_position = freezeChk.checked;
+        });
+        freezeLabel.appendChild(freezeChk);
+        freezeLabel.append(" Freeze position (ignore shift)");
+        checks.appendChild(freezeLabel);
 
         const fnameLabel = document.createElement("label");
         const fnameChk = document.createElement("input");
