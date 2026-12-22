@@ -759,11 +759,30 @@ def index():
     )
 
 
+def _super_admin_userid() -> str:
+    return (os.environ.get("INITIAL_ADMIN_USERID") or "admin").strip().lower()
+
+
+def _is_super_admin(account: dict[str, Any] | None) -> bool:
+    if not account:
+        return False
+    return (
+        str(account.get("role") or "").strip().lower() == "admin"
+        and str(account.get("userid") or "").strip().lower() == _super_admin_userid()
+    )
+
+
+def _cannot_manage_account(target: dict[str, Any] | None) -> bool:
+    return bool(target and _is_super_admin(target) and not _is_super_admin(g.current_user))
+
+
 @app.get("/admin")
 @login_required(admin_only=True)
 def admin_dashboard():
     user = g.current_user
     accounts = list_accounts()
+    if not _is_super_admin(user):
+        accounts = [acc for acc in accounts if not _is_super_admin(acc)]
     now = time.time()
     user_sub_map: dict[int, dict[str, Any]] = {}
     for acc in accounts:
@@ -939,8 +958,8 @@ def admin_verify_payment(payment_id: int):
 @login_required(admin_only=True)
 def admin_update_account_templates(account_id: int):
     acc = get_account_by_id(account_id)
-    if not acc:
-        flash("Account not found.", "error")
+    if not acc or _cannot_manage_account(acc):
+        flash("Account not found." if not acc else "Only Super Admin can manage this account.", "error")
         return redirect(url_for("admin_dashboard", section="users"))
     allowed = _parse_allowed_templates_from_form()
     set_account_allowed_templates(account_id, allowed)
@@ -1027,7 +1046,7 @@ def admin_set_sub_status(sub_id: int):
 @login_required(admin_only=True)
 def api_admin_user_history(account_id: int):
     acc = get_account_by_id(account_id)
-    if not acc:
+    if not acc or _cannot_manage_account(acc):
         return jsonify({"error": "Account not found"}), 404
     sub_summary = get_user_subscription_summary(acc)
     subs = list_user_subscriptions(account_id)
@@ -1217,8 +1236,8 @@ def admin_create_account():
 @login_required(admin_only=True)
 def admin_regenerate_key(account_id: int):
     acc = get_account_by_id(account_id)
-    if not acc:
-        flash("Account not found.", "error")
+    if not acc or _cannot_manage_account(acc):
+        flash("Account not found." if not acc else "Only Super Admin can manage this account.", "error")
         return redirect(url_for("admin_dashboard"))
     new_key = regenerate_account_key(account_id)
     session["last_created_account"] = {
@@ -1238,6 +1257,10 @@ def admin_toggle_account(account_id: int):
     if account_id == g.current_user["id"]:
         flash("You cannot deactivate your own admin account.", "error")
         return redirect(url_for("admin_dashboard"))
+    acc = get_account_by_id(account_id)
+    if _cannot_manage_account(acc):
+        flash("Only Super Admin can manage this account.", "error")
+        return redirect(url_for("admin_dashboard"))
     try:
         new_state = toggle_account_active(account_id)
         flash(
@@ -1252,6 +1275,10 @@ def admin_toggle_account(account_id: int):
 @app.post("/admin/accounts/<int:account_id>/kick")
 @login_required(admin_only=True)
 def admin_kick_account(account_id: int):
+    acc = get_account_by_id(account_id)
+    if _cannot_manage_account(acc):
+        flash("Only Super Admin can manage this account.", "error")
+        return redirect(url_for("admin_dashboard"))
     clear_account_session(account_id)
     flash("Active session cleared.", "success")
     return redirect(url_for("admin_dashboard"))
@@ -1262,6 +1289,10 @@ def admin_kick_account(account_id: int):
 def admin_delete_account(account_id: int):
     if account_id == g.current_user["id"]:
         flash("You cannot delete your own currently logged-in account.", "error")
+        return redirect(url_for("admin_dashboard"))
+    acc = get_account_by_id(account_id)
+    if _cannot_manage_account(acc):
+        flash("Only Super Admin can manage this account.", "error")
         return redirect(url_for("admin_dashboard"))
     delete_account(account_id)
     flash("Account deleted.", "success")
