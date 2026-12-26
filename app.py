@@ -49,10 +49,12 @@ from db import (
     create_account,
     create_custom_font,
     create_custom_template,
+    create_payment_method,
     create_subscription_plan,
     delete_account,
     delete_custom_font,
     delete_custom_template,
+    delete_payment_method,
     delete_subscription_plan,
     extend_user_subscription,
     get_account_by_activation_key,
@@ -61,6 +63,7 @@ from db import (
     get_app_settings,
     get_custom_template_by_id,
     get_custom_template_by_slug,
+    get_payment_method_by_id,
     get_subscription_plan_by_id,
     get_user_more_values,
     get_user_subscription_summary,
@@ -70,6 +73,7 @@ from db import (
     list_all_subscriptions,
     list_custom_fonts,
     list_custom_templates,
+    list_payment_methods,
     list_payment_submissions,
     list_subscription_plans,
     list_user_payments,
@@ -85,11 +89,13 @@ from db import (
     submit_payment_request,
     suspend_user_active_subscriptions,
     toggle_account_active,
+    toggle_payment_method,
     toggle_subscription_plan,
     touch_account_last_seen,
     update_active_users,
     update_app_settings,
     update_custom_template,
+    update_payment_method,
     update_subscription_plan,
     verify_payment_and_activate,
 )
@@ -616,6 +622,7 @@ def plans_page():
     user = g.current_user
     sub_summary = get_user_subscription_summary(user)
     plans = list_subscription_plans(active_only=True)
+    payment_methods = list_payment_methods(active_only=True, include_qr=False)
     settings = get_app_settings()
     user_payments = list_user_payments(user["id"])[:10]
     active_count = max(1, update_active_users())
@@ -624,6 +631,7 @@ def plans_page():
         current_user=user,
         subscription=sub_summary,
         plans=plans,
+        payment_methods=payment_methods,
         settings=settings,
         user_payments=user_payments,
         initial_active_users=active_count,
@@ -799,6 +807,7 @@ def admin_dashboard():
     custom_templates = list_custom_templates(include_pdf=False)
     custom_fonts = list_custom_fonts(include_bytes=False)
     plans = list_subscription_plans(active_only=False)
+    payment_methods = list_payment_methods(active_only=False, include_qr=False)
     settings = get_app_settings()
     pay_status = (request.args.get("pay_status") or "").strip().lower()
     pay_search = (request.args.get("pay_search") or "").strip()
@@ -821,6 +830,7 @@ def admin_dashboard():
         all_countries=all_countries,
         custom_fonts=custom_fonts,
         plans=plans,
+        payment_methods=payment_methods,
         max_plans=MAX_SUBSCRIPTION_PLANS,
         settings=settings,
         payments=payments,
@@ -934,7 +944,118 @@ def admin_save_settings():
             "payment_extra_details": (request.form.get("payment_extra_details") or "").strip()[:600],
         }
     )
-    flash("Subscription & payment settings saved.", "success")
+    flash("Subscription settings saved.", "success")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+_ALLOWED_QR_MIMES = {
+    "image/png": "image/png",
+    "image/jpeg": "image/jpeg",
+    "image/jpg": "image/jpeg",
+    "image/webp": "image/webp",
+    "image/gif": "image/gif",
+}
+
+
+def _read_uploaded_qr_image(file_storage) -> tuple[bytes | None, str]:
+    if not file_storage or not file_storage.filename:
+        return None, ""
+    data = file_storage.read()
+    if not data:
+        return None, ""
+    if len(data) > 5 * 1024 * 1024:
+        raise ValueError("QR code image must be 5 MB or smaller.")
+    mime = (file_storage.mimetype or "").strip().lower()
+    if mime not in _ALLOWED_QR_MIMES:
+        ext = file_storage.filename.rsplit(".", 1)[-1].lower() if "." in file_storage.filename else ""
+        ext_map = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+        mime = ext_map.get(ext, "")
+    if not mime:
+        raise ValueError("QR code must be a PNG, JPG, WEBP, or GIF image.")
+    return data, _ALLOWED_QR_MIMES.get(mime, mime)
+
+
+@app.get("/payment-methods/<int:method_id>/qr")
+@login_required()
+def payment_method_qr(method_id: int):
+    pm = get_payment_method_by_id(method_id, include_qr=True)
+    if not pm or not pm.get("qr_image"):
+        return jsonify({"error": "QR image not found"}), 404
+    return send_file(
+        io.BytesIO(pm["qr_image"]),
+        mimetype=pm.get("qr_mime") or "image/png",
+        max_age=0,
+    )
+
+
+@app.post("/admin/payment-methods")
+@login_required(admin_only=True)
+def admin_create_payment_method():
+    try:
+        qr_bytes, qr_mime = _read_uploaded_qr_image(request.files.get("qr_file"))
+        create_payment_method(
+            name=request.form.get("name") or "",
+            account_number=request.form.get("account_number") or "",
+            instructions=request.form.get("instructions") or "",
+            qr_image=qr_bytes,
+            qr_mime=qr_mime,
+            is_active=request.form.get("is_active") in ("on", "1", "true", "yes"),
+            display_order=int(request.form.get("display_order") or 1),
+        )
+        flash("Payment method added.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        logging.exception("Failed to create payment method")
+        flash("Could not add payment method.", "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/payment-methods/<int:method_id>/edit")
+@login_required(admin_only=True)
+def admin_edit_payment_method(method_id: int):
+    try:
+        qr_bytes, qr_mime = _read_uploaded_qr_image(request.files.get("qr_file"))
+        update_payment_method(
+            method_id,
+            name=request.form.get("name") or "",
+            account_number=request.form.get("account_number") or "",
+            instructions=request.form.get("instructions") or "",
+            qr_image=qr_bytes,
+            qr_mime=qr_mime,
+            remove_qr=request.form.get("remove_qr") in ("on", "1", "true", "yes"),
+            is_active=request.form.get("is_active") in ("on", "1", "true", "yes"),
+            display_order=int(request.form.get("display_order") or 1),
+        )
+        flash("Payment method updated.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except Exception:
+        logging.exception("Failed to update payment method")
+        flash("Could not update payment method.", "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/payment-methods/<int:method_id>/toggle")
+@login_required(admin_only=True)
+def admin_toggle_payment_method(method_id: int):
+    try:
+        new_state = toggle_payment_method(method_id)
+        flash(f"Payment method {'enabled' if new_state else 'disabled'}.", "success")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin_dashboard", section="subscriptions"))
+
+
+@app.post("/admin/payment-methods/<int:method_id>/delete")
+@login_required(admin_only=True)
+def admin_delete_payment_method(method_id: int):
+    try:
+        delete_payment_method(method_id)
+        flash("Payment method deleted.", "success")
+    except Exception:
+        logging.exception("Failed to delete payment method")
+        flash("Could not delete payment method.", "error")
     return redirect(url_for("admin_dashboard", section="subscriptions"))
 
 
